@@ -1,0 +1,58 @@
+{
+  "name": "pcnap",
+  "version": "0.1.0",
+  "description": "Schedule shutdown, reboot, sleep or hibernate from the terminal — on Linux, macOS and Windows. One command: npx pcnap shutdown --in 90m",
+  "license": "MIT",
+  "author": "Raj Dubey",
+  "homepage": "https://github.com/authoritydmc/pcnap#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/authoritydmc/pcnap.git"
+  },
+  "bugs": {
+    "url": "https://github.com/authoritydmc/pcnap/issues"
+  },
+  "keywords": [
+    "shutdown",
+    "poweroff",
+    "reboot",
+    "sleep",
+    "hibernate",
+    "suspend",
+    "cli",
+    "terminal",
+    "cross-platform",
+    "linux",
+    "macos",
+    "windows",
+    "timer",
+    "countdown"
+  ],
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./lib/*": "./lib/*.js",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "pcnap": "./bin/pcnap.js",
+    "shtudown": "./bin/pcnap.js"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test",
+    "start": "node bin/pcnap.js",
+    "prepublishOnly": "npm test"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

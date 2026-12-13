@@ -1,0 +1,83 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
+const path = require('node:path');
+
+const BIN = path.join(__dirname, '..', 'bin', 'pcnap.js');
+
+function run(args) {
+  return spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', input: '' });
+}
+
+function expectedShutdown90() {
+  return process.platform === 'win32' ? '/s /t 5400' : 'shutdown -h +90';
+}
+
+test('--help and --version', () => {
+  const help = run(['--help']);
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /pcnap.*shutdown/s);
+  assert.match(help.stdout, /--countdown/);
+  const ver = run(['--version']);
+  assert.equal(ver.status, 0);
+  assert.match(ver.stdout, /^pcnap 0\.1\.0/);
+});
+
+test('dry-run shutdown --in 90m shows canonical 1h 30m and the OS command', () => {
+  const r = run(['shutdown', '--in', '90m', '--dry-run', '--no-sudo']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /in 1h 30m \(from "90m"\)/);
+  assert.ok(r.stdout.includes(expectedShutdown90()), r.stdout);
+  assert.match(r.stdout, /Dry run/);
+});
+
+test('smart routing: bare duration and compound inputs', () => {
+  for (const args of [['90m'], ['--in', '90'], ['shutdown', '1h 30m'], ['--in', 'PT1H30M']]) {
+    const r = run([...args, '--dry-run', '--no-sudo']);
+    assert.equal(r.status, 0, `${args.join(' ')}: ${r.stdout} ${r.stderr}`);
+    assert.match(r.stdout, /in 1h 30m/);
+    assert.ok(r.stdout.includes(expectedShutdown90()), args.join(' '));
+  }
+  const secs = run(['shutdown', '--in', '3400s', '--dry-run', '--no-sudo']);
+  assert.equal(secs.status, 0);
+  assert.match(secs.stdout, /in 56m 40s/);
+  assert.ok(secs.stdout.includes(process.platform === 'win32' ? '/t 3400' : '+57'), secs.stdout);
+});
+
+test('countdown dry-run with a user format shows the rendered countdown', () => {
+  const r = run(['sleep', '--in', '30m', '--countdown', '--format', 'clock', '--dry-run', '--no-sudo']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /Countdown.*00:30:00/);
+  assert.match(r.stdout, /First tick would show: 00:30:00/);
+});
+
+test('custom template format is applied to the plan', () => {
+  const r = run(['shutdown', '--in', '1.5h', '--dry-run', '--no-sudo', '--format', 'T-minus %h:%M:%S fires %t']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /in T-minus 1:30:00 fires \d\d:\d\d/);
+});
+
+test('abort and status dry-runs', () => {
+  const abort = run(['abort', '--dry-run', '--no-sudo']);
+  assert.equal(abort.status, 0);
+  const frag = process.platform === 'win32' ? '/a' : process.platform === 'darwin' ? 'killall' : 'shutdown -c';
+  assert.ok(abort.stdout.includes(frag), abort.stdout);
+  const status = run(['status', '--dry-run', '--no-sudo']);
+  assert.equal(status.status, 0, status.stderr);
+});
+
+test('usage errors exit 2', () => {
+  assert.equal(run([]).status, 2);
+  assert.equal(run(['explode']).status, 2);
+  assert.equal(run(['shutdown', '--in', '90m', '--at', '23:30']).status, 2);
+  assert.equal(run(['shutdown', '--in', '90m', '--dry-run', '--format', '%Q']).status, 2);
+  assert.equal(run(['--in']).status, 2);
+});
+
+test('a real power action without --yes is refused in a non-terminal', () => {
+  const r = run(['shutdown', '--in', '90m', '--no-sudo']);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /refusing to run a power action without confirmation/);
+});

@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [18, 20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm ci
+      - run: npm test
+      # Cross-platform smoke: dry-run only, never powers anything off.
+      - name: Smoke (dry-run)
+        shell: bash
+        run: |
+          node bin/pcnap.js shutdown --in 90m --dry-run --no-sudo
+          node bin/pcnap.js 3400s --dry-run --no-sudo
+          node bin/pcnap.js sleep --in 30m --countdown --format clock --dry-run --no-sudo
+          node bin/pcnap.js abort --dry-run --no-sudo
