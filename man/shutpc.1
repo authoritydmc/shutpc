@@ -1,6 +1,6 @@
 .TH SHUTPC 1 "December 2026" "shutpc" "User Commands"
 .SH NAME
-shutpc \- schedule shutdown, reboot, sleep, hibernate or caffeine mode from the terminal
+shutpc \- schedule shutdown, reboot, sleep, hibernate or awake (caffeine) mode from the terminal
 .SH SYNOPSIS
 .B shutpc
 .RI [ action ]
@@ -18,7 +18,7 @@ shutpc \- schedule shutdown, reboot, sleep, hibernate or caffeine mode from the 
 .SH DESCRIPTION
 .B shutpc
 schedules power actions (shutdown, reboot, sleep, hibernate, logoff, lock)
-or keeps the machine awake (caffeine mode) on Linux, macOS and Windows,
+or keeps the machine awake (awake mode, aka caffeine) on Linux, macOS and Windows,
 using only the operating system's own tools. It has zero dependencies
 beyond Node.js (>=22) and the OS commands listed under
 .B SEE ALSO
@@ -96,7 +96,7 @@ Lock the screen. On macOS this starts the screensaver; it counts as
 locked only if "require password after sleep or screen saver" is enabled
 in macOS settings.
 .TP
-.B caffeine | keep\-awake | awake
+.B awake | caffeine | keep\-awake
 Keep the machine awake for the given time, or until Ctrl\-C if no time
 is given. Linux: logind idle inhibitor via
 .BR systemd\-inhibit (1).
@@ -167,11 +167,15 @@ Stay in the foreground showing a live countdown, then run the action at
 zero. Closing the terminal or pressing Ctrl\-C cancels; nothing runs.
 Without this flag the timer is handed to the OS and shutpc exits at once.
 Not applicable to
-.BR abort ,
-.BR status
+.BR abort
 or
-.BR caffeine
-(caffeine itself waits).
+.BR status .
+With a timed
+.B awake
+hold the countdown ticks alongside the hold (by default in a terminal,
+or whenever
+.B \-\-countdown
+is given) and the hold releases at zero; Ctrl\-C releases it early.
 .TP
 .BI \-\-format\ fmt , \-\-fmt\ fmt , \-\-countdown\-format\ fmt
 How durations are rendered. Presets:
@@ -238,7 +242,7 @@ shutpc shutdown --in 1.5h                   # explicit form, same thing
 shutpc at 23:30                             # shutdown tonight at 23:30
 shutpc reboot --at tomorrow 07:00
 shutpc sleep --in 30m --countdown --format clock
-shutpc caffeine --in 2h                     # stay awake for a download/render
+shutpc awake --in 2h                        # stay awake (countdown ticks) for a download/render
 shutpc shutdown --in 3400s --dry-run        # preview: in 56m 40s, runs nothing
 shutpc shutdown --in 90m --dry-run --json   # preview, machine\-readable
 shutpc abort                                # cancel the scheduled shutdown
@@ -283,9 +287,10 @@ shutpc needs no credentials and stores no state; scheduled actions live
 in the OS scheduler (systemd/logind, pmset/shutdown, Task Scheduler),
 except
 .B \-\-countdown
-and
-.B caffeine
-waits, which live in the shutpc process and die with it.
+waits and timed
+.B awake
+holds (whose holder process runs alongside the ticking countdown),
+which live in the shutpc process and die with it.
 .SH SEE ALSO
 .BR shutdown (8),
 .BR systemctl (1),

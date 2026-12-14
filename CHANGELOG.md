@@ -4,6 +4,21 @@ All notable changes to shutpc are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-12-14
+
+### Added
+
+- Timed `awake` holds now run a visible countdown timer alongside the
+  hold (default in a terminal; `--countdown` forces it anywhere, scripts
+  stay silent without it). Ctrl-C releases the hold early (exit 130);
+  a holder exiting early is reported instead of ticking pointlessly.
+
+### Changed
+
+- `awake` is now the canonical keep-awake action name; `caffeine`,
+  `keep-awake`, `keepawake` and `stay-awake` are aliases (existing
+  scripts keep working). Plans/JSON now report action `awake`.
+
 ## [0.2.0] - 2026-12-14
 
 ### Added

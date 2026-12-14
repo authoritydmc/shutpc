@@ -38,7 +38,8 @@ Actions:
   hybrid-sleep                     hybrid sleep
   logoff | logout                  log off current session
   lock                             lock screen
-  caffeine | keep-awake            keep the machine awake (--in 2h, or until Ctrl-C)
+  awake | caffeine | keep-awake    keep the machine awake (--in 2h, or until Ctrl-C;
+                                      shows a live countdown while holding)
   abort | cancel                   cancel a scheduled shutdown
   status                           show scheduled jobs where the OS exposes them
 
@@ -89,8 +90,8 @@ Examples:
   npx shutpc at 23:30                               # shutdown tonight 23:30
   npx shutpc reboot --at 23:30
   shutpc sleep --in 30m --countdown --format clock  # watch 00:30:00 … 00:00:00, then sleep
-  shutpc caffeine --in 2h                           # stay awake 2h (download/render), then release
-  shutpc caffeine                                   # stay awake until Ctrl-C
+  shutpc awake --in 2h                              # stay awake 2h (download/render) with countdown, then release
+  shutpc awake                                      # stay awake until Ctrl-C (alias: caffeine)
   shutpc shutdown --in 3400s --dry-run              # preview the exact OS command
   shutpc shutdown --in 90m --dry-run --json         # same, machine-readable
   shutpc doctor                                     # can this machine do everything?
@@ -118,7 +119,7 @@ const MENU = [
   ['hybrid-sleep', 'Hybrid sleep'],
   ['logoff', 'Log off'],
   ['lock', 'Lock screen'],
-  ['caffeine', 'Keep awake (caffeine)'],
+  ['awake', 'Keep awake (caffeine mode)'],
   ['abort', 'Cancel scheduled shutdown'],
   ['status', 'Status'],
 ];
@@ -400,7 +401,7 @@ async function interactive(rl, args) {
   args.message = '';
   if (action !== 'abort' && action !== 'status') {
     const whenPrompt =
-      action === 'caffeine'
+      action === 'awake'
         ? 'Keep awake for how long? e.g. 2h, 30m [until Ctrl-C]: '
         : 'When? e.g. 90m, 1h30m, 3400s, 23:30, now [now]: ';
     const when = (await rl.question(whenPrompt)).trim();
@@ -480,10 +481,6 @@ async function main(argv = process.argv.slice(2)) {
       console.error(`Error: --countdown does not apply to "${action}".`);
       return 2;
     }
-    if (args.countdown && action === 'caffeine') {
-      console.error('Error: --countdown does not apply to "caffeine" (caffeine itself waits; use --in for a timed hold).');
-      return 2;
-    }
 
     let delaySec = 0;
     let target = new Date();
@@ -508,7 +505,8 @@ async function main(argv = process.argv.slice(2)) {
     let plan;
     let immediatePlan = null;
     try {
-      plan = args.countdown ? pcnap.buildPlan(action, { ...buildOpts, delaySec: 0 }) : pcnap.buildPlan(action, buildOpts);
+      const effectiveDelay = args.countdown && action !== 'awake' ? 0 : delaySec;
+      plan = pcnap.buildPlan(action, { ...buildOpts, delaySec: effectiveDelay });
       if (args.countdown) immediatePlan = plan;
     } catch (err) {
       console.error(`Error: ${err.message}`);
@@ -523,7 +521,7 @@ async function main(argv = process.argv.slice(2)) {
     if (plan.platform === 'linux' && plan.needsSudo && !isRootNow) {
       capability = pcnap.probeCapability(action, { platform: plan.platform });
       if (capability.level === 'yes' && args.sudoMode === 'auto') {
-        plan = pcnap.buildPlan(action, { ...buildOpts, delaySec: args.countdown ? 0 : delaySec, sudoMode: 'never' });
+        plan = pcnap.buildPlan(action, { ...buildOpts, delaySec: effectiveDelay, sudoMode: 'never' });
         if (args.countdown) immediatePlan = plan;
         plan.note = [plan.note, capability.detail].filter(Boolean).join(' ');
       } else if (capability.level === 'challenge' && args.sudoMode === 'auto') {
@@ -560,7 +558,7 @@ async function main(argv = process.argv.slice(2)) {
     if (!args.quiet && !args.json) {
       if (args.dryRun) console.log('🧪 Dry run — nothing will be executed.');
       const when =
-        action === 'caffeine'
+        action === 'awake'
           ? delaySec > 0
             ? ` — keep awake for ${formattedDelay}` + (rawInput !== undefined ? ` (from "${rawInput}")` : '') + ` · until ${pcnap.formatClock(target)}`
             : ' — keep awake until Ctrl-C'
@@ -568,9 +566,13 @@ async function main(argv = process.argv.slice(2)) {
             ? ` — in ${formattedDelay}` + (rawInput !== undefined ? ` (from "${rawInput}")` : '') + ` · at ${pcnap.formatClock(target)}`
             : '';
       console.log(`${action === 'shutdown' ? '🛑' : '▶'} ${action}${when}`);
-      if (args.countdown) {
-        console.log(`⏳ Countdown: shutpc stays running (${countdownNow} left), then executes at zero.`);
-        console.log(`   Command: ${immediatePlan && immediatePlan.displayCommand ? immediatePlan.displayCommand : '(informational — see note)'}`);
+      if (args.countdown || (action === 'awake' && delaySec > 0 && process.stdout.isTTY)) {
+        console.log(
+          action === 'awake'
+            ? `⏳ Countdown: shutpc stays running (${countdownNow} left), keeping this machine awake until then.`
+            : `⏳ Countdown: shutpc stays running (${countdownNow} left), then executes at zero.`
+        );
+        console.log(`   Command: ${immediatePlan && immediatePlan.displayCommand ? immediatePlan.displayCommand : plan.displayCommand || '(informational — see note)'}`);
       } else if (plan.displayCommand) {
         console.log(`   Command: ${plan.displayCommand}`);
       }
@@ -620,14 +622,14 @@ async function main(argv = process.argv.slice(2)) {
           .trim()
           .toLowerCase();
         if (choice === 'user' || choice === 'no' || choice === 'n') {
-          plan = pcnap.buildPlan(action, { ...buildOpts, delaySec: args.countdown ? 0 : delaySec, sudoMode: 'never' });
+          plan = pcnap.buildPlan(action, { ...buildOpts, delaySec: effectiveDelay, sudoMode: 'never' });
           if (args.countdown) immediatePlan = plan;
           console.log('Running without sudo — watch for the system authentication prompt.');
         }
       }
     }
 
-    if (args.countdown) {
+    if (args.countdown && action !== 'awake') {
       if (rl) {
         rl.close();
         rl = null;
@@ -667,6 +669,82 @@ async function main(argv = process.argv.slice(2)) {
       if (process.stdout.isTTY && !args.quiet && !args.json) process.stdout.write('\n');
     }
 
+    // Timed awake hold: spawn the holder (systemd-inhibit / caffeinate /
+    // PowerShell) and tick a visible countdown alongside it. Runs when
+    // --countdown is given, or by default in a terminal; in scripts
+    // (non-TTY without --countdown) the holder simply blocks silently.
+    let awakeExecuted = false;
+    if (action === 'awake' && delaySec > 0 && !args.dryRun && (args.countdown || process.stdout.isTTY)) {
+      const child = pcnap.spawnPlan(plan);
+      let holderFailure = null;
+      let cancelReason = null;
+      const childExit = new Promise((resolve) => {
+        child.on('error', (error) => {
+          holderFailure = { code: 1, signal: null, error };
+          cancelReason = 'holder';
+          resolve({ code: 1, signal: null });
+        });
+        child.on('exit', (code, signal) => {
+          if (Date.now() < target.getTime() - 1000) {
+            holderFailure = { code, signal };
+            cancelReason = 'holder';
+          }
+          resolve({ code, signal });
+        });
+      });
+      let cancelled = false;
+      const onSigintAwake = () => {
+        cancelled = true;
+        cancelReason = 'user';
+      };
+      process.on('SIGINT', onSigintAwake);
+      let lastShown = null;
+      try {
+        await pcnap.runCountdown({
+          target,
+          format,
+          intervalMs: 200,
+          isCancelled: () => cancelled,
+          onTick: (remaining, rendered) => {
+            if (args.quiet || args.json || remaining === lastShown) return;
+            lastShown = remaining;
+            if (process.stdout.isTTY) {
+              process.stdout.write(`\r\x1b[K⏳ ${rendered} left — awake until ${pcnap.formatClock(target)} (Ctrl-C releases)`);
+            } else {
+              console.log(`⏳ ${rendered} left — awake until ${pcnap.formatClock(target)}`);
+            }
+          },
+        });
+      } catch (err) {
+        process.removeListener('SIGINT', onSigintAwake);
+        try {
+          child.kill('SIGINT');
+        } catch { /* already gone */ }
+        await Promise.race([childExit, new Promise((r) => setTimeout(r, 3000))]);
+        try {
+          child.kill('SIGKILL');
+        } catch { /* already gone */ }
+        if (process.stdout.isTTY && !args.json) process.stdout.write('\n');
+        if (cancelReason === 'holder') {
+          console.error(
+            `Error: the keep-awake helper exited early (${holderFailure && holderFailure.error ? holderFailure.error.message : `code ${holderFailure && holderFailure.code}`}). Run "shutpc doctor" to check the required tools.`
+          );
+          return 1;
+        }
+        console.error('Awake hold cancelled — released.');
+        return 130;
+      }
+      process.removeListener('SIGINT', onSigintAwake);
+      const exitInfo = await childExit;
+      awakeExecuted = true;
+      if (process.stdout.isTTY && !args.quiet && !args.json) process.stdout.write('\n');
+      if (exitInfo.code !== 0 && exitInfo.code !== null) {
+        console.error(`Keep-awake helper exited with code ${exitInfo.code}.`);
+        return exitInfo.code || 1;
+      }
+    }
+
+    if (!awakeExecuted) {
     try {
       const result = pcnap.runPlan(plan, { dryRun: args.dryRun });
       if (result.status !== 0) {
@@ -678,6 +756,7 @@ async function main(argv = process.argv.slice(2)) {
       console.error(`Error: ${err.message}`);
       return 1;
     }
+    }
 
     if (args.json) {
       printJson({ executed: !args.dryRun, status: 0 });
@@ -688,8 +767,8 @@ async function main(argv = process.argv.slice(2)) {
         console.log('Abort requested.');
       } else if (action === 'status') {
         console.log('Done.');
-      } else if (action === 'caffeine') {
-        console.log(delaySec > 0 ? `Done — caffeine hold finished (${formattedDelay}).` : 'Done — caffeine released.');
+      } else if (action === 'awake') {
+        console.log(delaySec > 0 ? `Done — awake hold finished (${formattedDelay}).` : 'Done — awake released.');
       } else if (args.countdown) {
         console.log(`Done — executed: ${plan.displayCommand}`);
       } else if (delaySec > 0) {

@@ -63,7 +63,7 @@ test('Windows delayed sleep/hibernate/logoff/lock use Task Scheduler (schtasks)'
   assert.ok(logoff.includes('shutdown.exe /l'), logoff.join(' '));
 });
 
-test('caffeine mode per OS', () => {
+test('awake (caffeine) mode per OS — awake is canonical, caffeine is an alias', () => {
   assert.deepEqual(buildPlan('caffeine', { platform: 'linux', delaySec: 7200, ...root }).argv, [
     'systemd-inhibit', '--what=idle', '--mode=block', '--who=shutpc', '--why=shutpc caffeine mode', 'sleep', '7200',
   ]);
@@ -74,7 +74,9 @@ test('caffeine mode per OS', () => {
   assert.equal(win[0], 'powershell.exe');
   assert.match(win.at(-1), /SetThreadExecutionState/);
   assert.match(win.at(-1), /Start-Sleep -Seconds 7200/);
-  assert.equal(buildPlan('keep-awake', { platform: 'linux', delaySec: 60, ...root }).action, 'caffeine');
+  assert.equal(buildPlan('keep-awake', { platform: 'linux', delaySec: 60, ...root }).action, 'awake');
+  assert.equal(buildPlan('caffeine', { platform: 'linux', delaySec: 60, ...root }).action, 'awake');
+  assert.equal(buildPlan('awake', { platform: 'linux', delaySec: 60, ...root }).action, 'awake');
 });
 
 test('sudo prefixing: auto / never / always, never on Windows', () => {

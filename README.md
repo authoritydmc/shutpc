@@ -87,13 +87,15 @@ Units: `s sec m min h hr d w`, decimals allowed (`1.5h`). Verbal routes work
 everywhere: `shutpc in 90m`, `shutpc at 23:30`, `shutpc shutdown in 90m`.
 A missing time means **now**.
 
-## Caffeine mode — keep the PC awake
+## Awake mode (caffeine) — keep the PC awake
 
 For long downloads, renders, builds or presentations:
 
 ```sh
-shutpc caffeine --in 2h      # stay awake 2 hours, then release automatically
-shutpc caffeine              # stay awake until you press Ctrl-C
+shutpc awake --in 2h         # stay awake 2 hours (live countdown ticks in a
+                             # terminal; add --countdown to force ticks in scripts)
+shutpc awake                 # stay awake until you press Ctrl-C
+# `caffeine` and `keep-awake` are aliases for `awake`
 ```
 
 | OS | How it works |
@@ -137,7 +139,7 @@ rejected with a helpful error instead of silently misprinting your countdown.
 
 Actions (with aliases): `shutdown`/`off`/`poweroff`, `reboot`/`restart`,
 `halt`, `suspend`/`sleep`, `hibernate`, `hybrid-sleep`, `logoff`/`logout`,
-`lock`, `caffeine`/`keep-awake`, `abort`/`cancel`, `status`. Run `shutpc`
+`lock`, `awake`/`caffeine`/`keep-awake`, `abort`/`cancel`, `status`. Run `shutpc`
 with no arguments in a terminal for an interactive menu.
 
 | Action | Linux (systemd) | macOS | Windows |
@@ -150,7 +152,7 @@ with no arguments in a terminal for an interactive menu.
 | hybrid-sleep | `systemctl hybrid-sleep` | same as sleep | `SetSuspendState` (if enabled) · delayed: Task Scheduler |
 | logoff | `loginctl terminate-session $XDG_SESSION_ID` (immediate) | `osascript` log out (immediate) | `shutdown /l` · delayed: Task Scheduler |
 | lock | `loginctl lock-session` | starts screensaver¹ | `LockWorkStation` · delayed: Task Scheduler |
-| caffeine | `systemd-inhibit --what=idle … sleep <secs>` | `caffeinate -d -i -t <secs>` | PowerShell `SetThreadExecutionState` |
+| awake (caffeine) | `systemd-inhibit --what=idle … sleep <secs>` | `caffeinate -d -i -t <secs>` | PowerShell `SetThreadExecutionState` |
 | abort | `shutdown -c` | `killall shutdown` | `shutdown /a` (+ remove `\PCNap\ShutPC*` tasks) |
 | status | `systemctl list-jobs` | `pmset -g sched` | not queryable — shutpc explains; cancel works |
 
@@ -243,7 +245,8 @@ const { schedule, diagnose } = require('shutpc');
 
 await schedule('shutdown', { in: '90m', dryRun: true });   // preview
 await schedule('shutdown', { in: '90m' });                  // native OS timer
-await schedule('caffeine', { in: '2h' });                   // keep awake 2h
+await schedule('awake', { in: '2h', countdown: true,
+  onTick: (s, text) => process.stdout.write(`\r${text}`) }); // keep awake 2h, ticking
 await schedule('sleep', { in: '30m', countdown: true, format: 'clock',
                            onTick: (s, text) => process.stdout.write(`\r${text}`) });
 await schedule('abort');

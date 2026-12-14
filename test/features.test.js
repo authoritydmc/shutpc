@@ -40,13 +40,25 @@ test('--json prints one machine-readable plan', () => {
   assert.match(plan.target, /^\d{4}-\d{2}-\d{2}T/);
 });
 
-test('caffeine dry-run shows the OS keep-awake command', () => {
-  const r = run(['caffeine', '--in', '2h', '--dry-run']);
+test('awake dry-run shows the OS keep-awake command (caffeine is an alias)', () => {
+  const r = run(['awake', '--in', '2h', '--dry-run']);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stdout, /keep awake for 2h/);
+  assert.match(r.stdout, /awake — keep awake for 2h/);
+  const alias = run(['caffeine', '--in', '2h', '--dry-run']);
+  assert.equal(alias.status, 0, alias.stderr);
+  assert.match(alias.stdout, /awake — keep awake for 2h/);
   const frag =
     process.platform === 'win32' ? 'SetThreadExecutionState' : process.platform === 'darwin' ? 'caffeinate -d -i -t 7200' : 'systemd-inhibit';
   assert.ok(r.stdout.includes(frag), r.stdout);
+});
+
+test('timed awake hold runs a visible countdown and releases (real, 1s)', () => {
+  // Safe on every OS: holds the machine awake for ~1s, then releases.
+  // --countdown forces the ticking path even when stdout is a pipe.
+  const r = run(['awake', '--in', '1s', '--countdown']);
+  assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+  assert.match(r.stdout, /left — awake until/);
+  assert.match(r.stdout, /awake hold finished/);
 });
 
 test('doctor --json reports platform, tools and capabilities', () => {
