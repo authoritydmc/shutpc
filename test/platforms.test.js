@@ -43,8 +43,38 @@ test('Windows commands use exact seconds', () => {
   assert.deepEqual(buildPlan('lock', { platform: 'win32' }).argv, ['rundll32.exe', 'user32.dll,LockWorkStation']);
   assert.deepEqual(buildPlan('abort', { platform: 'win32' }).argv, ['shutdown', '/a']);
   assert.equal(buildPlan('status', { platform: 'win32' }).argv, null);
-  assert.throws(() => buildPlan('sleep', { platform: 'win32', delaySec: 60 }), /cannot delay sleep/);
-  assert.throws(() => buildPlan('hibernate', { platform: 'win32', delaySec: 60 }), /cannot delay hibernate/);
+});
+
+test('Windows delayed sleep/hibernate/logoff/lock use Task Scheduler (schtasks)', () => {
+  const now = new Date(2026, 11, 14, 2, 0, 0);
+  assert.deepEqual(buildPlan('sleep', { platform: 'win32', delaySec: 1800, now }).argv, [
+    'schtasks', '/create', '/tn', '\\PCNap\\ShutPCSleep',
+    '/tr', 'rundll32.exe powrprof.dll,SetSuspendState 0,1,0',
+    '/sc', 'once', '/sd', '12/14/2026', '/st', '02:30', '/f',
+  ]);
+  const hib = buildPlan('hibernate', { platform: 'win32', delaySec: 1800, now }).argv;
+  assert.equal(hib[0], 'schtasks');
+  assert.ok(hib.includes('shutdown.exe /h'), hib.join(' '));
+  const lock = buildPlan('lock', { platform: 'win32', delaySec: 60, now }).argv;
+  assert.equal(lock[0], 'schtasks');
+  assert.ok(lock.includes('rundll32.exe user32.dll,LockWorkStation'), lock.join(' '));
+  const logoff = buildPlan('logoff', { platform: 'win32', delaySec: 60, now }).argv;
+  assert.equal(logoff[0], 'schtasks');
+  assert.ok(logoff.includes('shutdown.exe /l'), logoff.join(' '));
+});
+
+test('caffeine mode per OS', () => {
+  assert.deepEqual(buildPlan('caffeine', { platform: 'linux', delaySec: 7200, ...root }).argv, [
+    'systemd-inhibit', '--what=idle', '--mode=block', '--who=shutpc', '--why=shutpc caffeine mode', 'sleep', '7200',
+  ]);
+  assert.deepEqual(buildPlan('caffeine', { platform: 'linux', delaySec: 0, ...root }).argv.at(-1), 'infinity');
+  assert.deepEqual(buildPlan('caffeine', { platform: 'darwin', delaySec: 7200, ...root }).argv, ['caffeinate', '-d', '-i', '-t', '7200']);
+  assert.deepEqual(buildPlan('caffeine', { platform: 'darwin', delaySec: 0, ...root }).argv, ['caffeinate', '-d', '-i']);
+  const win = buildPlan('caffeine', { platform: 'win32', delaySec: 7200 }).argv;
+  assert.equal(win[0], 'powershell.exe');
+  assert.match(win.at(-1), /SetThreadExecutionState/);
+  assert.match(win.at(-1), /Start-Sleep -Seconds 7200/);
+  assert.equal(buildPlan('keep-awake', { platform: 'linux', delaySec: 60, ...root }).action, 'caffeine');
 });
 
 test('sudo prefixing: auto / never / always, never on Windows', () => {

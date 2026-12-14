@@ -27,4 +27,9 @@ jobs:
           node bin/pcnap.js shutdown --in 90m --dry-run --no-sudo
           node bin/pcnap.js 3400s --dry-run --no-sudo
           node bin/pcnap.js sleep --in 30m --countdown --format clock --dry-run --no-sudo
+          node bin/pcnap.js sleep --in 30m --dry-run --no-sudo
+          node bin/pcnap.js caffeine --in 2h --dry-run
+          node bin/pcnap.js shutdown --in 90m --dry-run --json
+          node bin/pcnap.js doctor --json > /dev/null
+          node bin/pcnap.js completions zsh > /dev/null
           node bin/pcnap.js abort --dry-run --no-sudo

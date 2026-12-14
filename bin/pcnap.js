@@ -11,13 +11,20 @@ class UsageError extends Error {}
 const CONFIRM_ACTIONS = new Set(['shutdown', 'reboot', 'halt', 'suspend', 'hibernate', 'hybrid-sleep', 'logoff']);
 
 const HELP = `
-pcnap ${version} — shutdown, reboot, sleep & more from the terminal (Linux, macOS, Windows)
+shutpc ${version} — shutdown, reboot, sleep & more from the terminal (Linux, macOS, Windows)
+
+Aliases (same tool, after install): shutpc  nap  napnow  pcnap  shtudown  byeputer  shutdown-cli  poweroff-cli
+Note: only "npx shutpc …" fetches this package in one go; the other names are
+commands you get after installing it once (npm install -g shutpc).
 
 Usage:
-  pcnap <action> [time] [options]
-  pcnap [time]                      (shortcut for: pcnap shutdown [time])
-  pcnap --in <time>                 (shortcut for: pcnap shutdown --in <time>)
-  pcnap                             (interactive menu, in a terminal)
+  shutpc <action> [time] [options]
+  shutpc [time]                     (shortcut for: shutpc shutdown [time])
+  shutpc in <time>  ·  shutpc at <HH:MM>
+  shutpc --in <time>                (shortcut for: shutpc shutdown --in <time>)
+  shutpc                            (interactive menu, in a terminal)
+  shutpc doctor                     (check this machine can run every action)
+  shutpc completions <shell>        (bash | zsh | fish | powershell)
 
 Actions:
   shutdown | off | poweroff        power off              (--in 90m)
@@ -28,6 +35,7 @@ Actions:
   hybrid-sleep                     hybrid sleep
   logoff | logout                  log off current session
   lock                             lock screen
+  caffeine | keep-awake            keep the machine awake (--in 2h, or until Ctrl-C)
   abort | cancel                   cancel a scheduled shutdown
   status                           show scheduled jobs where the OS exposes them
 
@@ -40,7 +48,7 @@ Time (smart conversion — every form means the same thing):
   Units: s sec m min h hr d w   ·   A bare action with "now" or no time runs immediately.
 
 Countdown & format:
-  --countdown                       pcnap stays open, shows a live countdown,
+  --countdown                       shutpc stays open, shows a live countdown,
                                       then runs the action at zero (closing the
                                       terminal or Ctrl-C cancels). Default mode
                                       hands the timer to the OS and exits at once.
@@ -59,6 +67,7 @@ Countdown & format:
 Options:
   -y, --yes                         skip the confirmation prompt
   -n, --dry-run                     show the exact OS command, run nothing
+  --json                            machine-readable JSON output (for scripts)
   -m, --message <text>              message shown by the OS at shutdown
   -f, --force                       force apps closed (Windows /f)
       --after <time>                alias for --in
@@ -70,16 +79,25 @@ Options:
   -V, --version                     print version
 
 Examples:
-  npx pcnap shutdown --in 90m                       # off in 1.5 hours
-  npx pcnap off 1h30m
-  npx pcnap 90m                                     # same thing
-  npx pcnap reboot --at 23:30
-  pcnap sleep --in 30m --countdown --format clock   # watch 00:30:00 … 00:00:00, then sleep
-  pcnap shutdown --in 3400s --dry-run               # preview the exact OS command
-  pcnap abort                                       # cancel a scheduled shutdown
+  npx shutpc shutdown --in 90m                      # off in 1.5 hours
+  npx shutpc off 1h30m
+  npx shutpc in 90m                                 # same thing
+  npx shutpc at 23:30                               # shutdown tonight 23:30
+  npx shutpc reboot --at 23:30
+  shutpc sleep --in 30m --countdown --format clock  # watch 00:30:00 … 00:00:00, then sleep
+  shutpc caffeine --in 2h                           # stay awake 2h (download/render), then release
+  shutpc caffeine                                   # stay awake until Ctrl-C
+  shutpc shutdown --in 3400s --dry-run              # preview the exact OS command
+  shutpc shutdown --in 90m --dry-run --json         # same, machine-readable
+  shutpc doctor                                     # can this machine do everything?
+  shutpc abort                                      # cancel a scheduled shutdown
 
-Safety: without --yes pcnap asks before power actions. --dry-run runs nothing.
-Cancel native schedules with: pcnap abort
+Safety: without --yes shutpc asks before power actions. --dry-run runs nothing.
+Privilege: on Linux shutpc probes logind first — if your session may shut down
+without sudo (CanPowerOff=yes, common on Fedora/desktop) it runs directly; if
+logind would ask for a password it offers sudo or the system prompt; macOS
+always uses sudo. Run "shutpc doctor" to see your machine's answers.
+Cancel native schedules with: shutpc abort
 Native equivalents:  Linux: sudo shutdown -h +90 · sudo shutdown -c
                      macOS: sudo shutdown -h +90 · sudo killall shutdown
                      Windows: shutdown /s /t 5400 · shutdown /a
@@ -94,9 +112,12 @@ const MENU = [
   ['hybrid-sleep', 'Hybrid sleep'],
   ['logoff', 'Log off'],
   ['lock', 'Lock screen'],
+  ['caffeine', 'Keep awake (caffeine)'],
   ['abort', 'Cancel scheduled shutdown'],
   ['status', 'Status'],
 ];
+
+const SHELLS = ['bash', 'zsh', 'fish', 'powershell'];
 
 function isClockTime(str) {
   if (typeof str !== 'string') return false;
@@ -120,6 +141,7 @@ function parseArgs(argv) {
     sudoMode: 'auto',
     quiet: false,
     verbose: false,
+    json: false,
     help: false,
     version: false,
   };
@@ -173,6 +195,9 @@ function parseArgs(argv) {
       case '--countdown':
         args.countdown = true;
         break;
+      case '--json':
+        args.json = true;
+        break;
       case '-q':
       case '--quiet':
         args.quiet = true;
@@ -223,7 +248,7 @@ function parseArgs(argv) {
           break;
         }
         if (token.startsWith('-') && token !== '-') {
-          throw new UsageError(`Unknown flag "${token}". Run "pcnap --help" for all options.`);
+          throw new UsageError(`Unknown flag "${token}". Run "shutpc --help" for all options.`);
         }
         args.positional.push(token);
       }
@@ -234,13 +259,13 @@ function parseArgs(argv) {
 
 /**
  * Router: turn positionals into { action, in/at/delayValue }.
- *   pcnap shutdown 90m   pcnap 90m   pcnap 23:30   pcnap shutdown 23:30
- *   pcnap --in 90m       pcnap --at 23:30
+ *   shutpc shutdown 90m    shutpc 90m        shutpc 23:30
+ *   shutpc in 90m          shutpc at 23:30   shutpc shutdown in 90m
+ *   shutpc --in 90m        shutpc --at 23:30
  */
 function route(args) {
   const specified = ['--in', '--at', '--delay'].filter(
-    (_, idx) =>
-      [args.inValue, args.atValue, args.delayValue][idx] !== undefined
+    (_, idx) => [args.inValue, args.atValue, args.delayValue][idx] !== undefined
   );
   if (specified.length > 1) {
     throw new UsageError('Give only one of --in, --at or --delay');
@@ -249,27 +274,43 @@ function route(args) {
   let action = null;
   let rest = [...args.positional];
 
-  const applyTimePositional = (value) => {
+  const setTime = (value, mode = 'auto') => {
+    if (typeof value === 'string' && value.trim().toLowerCase() === 'now' && mode === 'auto') return;
     if (args.inValue !== undefined || args.atValue !== undefined || args.delayValue !== undefined) {
       throw new UsageError(`Unexpected extra time "${value}" — you already gave --in/--at/--delay`);
     }
-    if (isClockTime(value)) args.atValue = value;
+    if (mode === 'in') args.inValue = value;
+    else if (mode === 'at') args.atValue = value;
+    else if (isClockTime(value)) args.atValue = value;
     else args.inValue = value;
   };
 
+  // Consume a leading "in <time>" / "after <time>" / "at <time>" keyword pair.
+  const takeKeywordTime = (arr) => {
+    const kw = String(arr[0]).toLowerCase();
+    if (kw !== 'in' && kw !== 'after' && kw !== 'at') return 0;
+    if (arr.length < 2) throw new UsageError(`"${arr[0]}" needs a time after it (e.g. shutpc ${arr[0]} 90m)`);
+    setTime(arr[1], kw === 'at' ? 'at' : 'in');
+    return 2;
+  };
+
   if (rest.length > 0) {
+    const firstLower = String(rest[0]).toLowerCase();
     let canonical = null;
     try {
       canonical = pcnap.normalizeAction(rest[0]);
     } catch {
       canonical = null;
     }
-    if (canonical) {
+    if ((firstLower === 'in' || firstLower === 'after' || firstLower === 'at') && rest.length >= 2) {
+      action = 'shutdown';
+      rest = rest.slice(takeKeywordTime(rest));
+    } else if (canonical) {
       action = canonical;
       rest = rest.slice(1);
     } else if (isClockTime(rest[0])) {
       action = 'shutdown';
-      applyTimePositional(rest[0]);
+      setTime(rest[0]);
       rest = rest.slice(1);
     } else {
       // Bare duration like "90m" / "3400s" / "90" → shutdown in that time.
@@ -281,7 +322,7 @@ function route(args) {
       }
       if (parsed !== null) {
         action = 'shutdown';
-        applyTimePositional(rest[0]);
+        setTime(rest[0]);
         rest = rest.slice(1);
       } else {
         // Re-throw as the friendly unknown-action error.
@@ -292,8 +333,13 @@ function route(args) {
 
   if (rest.length > 0) {
     if (!action) throw new UsageError(`Unexpected argument "${rest[0]}"`);
-    applyTimePositional(rest[0]);
-    rest = rest.slice(1);
+    const consumed = takeKeywordTime(rest);
+    if (consumed > 0) {
+      rest = rest.slice(consumed);
+    } else {
+      setTime(rest[0]);
+      rest = rest.slice(1);
+    }
   }
   if (rest.length > 0) {
     throw new UsageError(`Unexpected extra arguments: ${rest.join(' ')}`);
@@ -305,8 +351,35 @@ function route(args) {
   return action;
 }
 
+function runDoctor(args) {
+  const report = pcnap.diagnose();
+  if (args.json) {
+    console.log(JSON.stringify(report, null, 2));
+    return report.ok ? 0 : 1;
+  }
+  console.log(`shutpc doctor — ${report.platform}/${report.arch}, Node ${report.node}, shutpc ${report.version}`);
+  if (!report.supported) {
+    console.error(`✗ Unsupported platform "${report.platform}". shutpc supports Linux, macOS and Windows.`);
+    return 1;
+  }
+  console.log(`  running as root: ${report.isRoot === null ? 'n/a (Windows)' : report.isRoot ? 'yes' : 'no (sudo will be used where needed)'}`);
+  if (report.capabilities) {
+    console.log('  logind capabilities (yes = no sudo needed · challenge = password prompt · na = sudo required):');
+    for (const [prop, level] of Object.entries(report.capabilities)) {
+      console.log(`    ${prop}=${level}`);
+    }
+  } else if (report.platform === 'darwin') {
+    console.log('  macOS: shutdown-class actions always require sudo.');
+  }
+  for (const tool of report.tools) {
+    console.log(`  ${tool.found ? '✓' : '✗'} ${tool.name.padEnd(12)} ${tool.found ? tool.path : 'NOT FOUND — ' + tool.purpose}`);
+  }
+  console.log(report.ok ? '✓ This machine can run shutpc actions.' : '✗ Some tools are missing (see above) — affected actions will fail with a clear error.');
+  return report.ok ? 0 : 1;
+}
+
 async function interactive(rl, args) {
-  console.log('pcnap — what do you want to do?');
+  console.log('shutpc — what do you want to do?');
   MENU.forEach(([name, desc], idx) => console.log(`  ${idx + 1}) ${name.padEnd(14)} ${desc}`));
   const choice = (await rl.question('Choose a number or type an action: ')).trim();
   let action;
@@ -320,7 +393,11 @@ async function interactive(rl, args) {
 
   args.message = '';
   if (action !== 'abort' && action !== 'status') {
-    const when = (await rl.question('When? e.g. 90m, 1h30m, 3400s, 23:30, now [now]: ')).trim();
+    const whenPrompt =
+      action === 'caffeine'
+        ? 'Keep awake for how long? e.g. 2h, 30m [until Ctrl-C]: '
+        : 'When? e.g. 90m, 1h30m, 3400s, 23:30, now [now]: ';
+    const when = (await rl.question(whenPrompt)).trim();
     if (when && when !== 'now') {
       if (isClockTime(when)) args.atValue = when;
       else args.inValue = when;
@@ -344,7 +421,26 @@ async function main(argv = process.argv.slice(2)) {
     return 0;
   }
   if (args.version) {
-    console.log(`pcnap ${version}`);
+    console.log(`shutpc ${version}`);
+    return 0;
+  }
+
+  // Special commands that are not power actions.
+  const firstPositional = args.positional[0] ? String(args.positional[0]).toLowerCase() : null;
+  if (firstPositional === 'doctor') {
+    if (args.positional.length > 1) {
+      console.error(`Error: unexpected extra arguments: ${args.positional.slice(1).join(' ')}`);
+      return 2;
+    }
+    return runDoctor(args);
+  }
+  if (firstPositional === 'completions') {
+    const shell = args.positional[1] ? String(args.positional[1]).toLowerCase() : null;
+    if (!shell || !SHELLS.includes(shell) || args.positional.length > 2) {
+      console.error(`Error: usage: shutpc completions <${SHELLS.join('|')}>`);
+      return 2;
+    }
+    console.log(pcnap.generateCompletions(shell));
     return 0;
   }
 
@@ -365,7 +461,7 @@ async function main(argv = process.argv.slice(2)) {
     }
 
     if (!action) {
-      console.error('Error: no action given. Run "pcnap --help", e.g. "pcnap shutdown --in 90m".\n');
+      console.error('Error: no action given. Run "shutpc --help", e.g. "shutpc shutdown --in 90m".\n');
       console.error(HELP);
       return 2;
     }
@@ -376,6 +472,10 @@ async function main(argv = process.argv.slice(2)) {
     }
     if (args.countdown && (action === 'abort' || action === 'status')) {
       console.error(`Error: --countdown does not apply to "${action}".`);
+      return 2;
+    }
+    if (args.countdown && action === 'caffeine') {
+      console.error('Error: --countdown does not apply to "caffeine" (caffeine itself waits; use --in for a timed hold).');
       return 2;
     }
 
@@ -409,18 +509,67 @@ async function main(argv = process.argv.slice(2)) {
       return 2;
     }
 
-    if (!args.quiet) {
+    // Linux/logind capability: run without sudo when logind allows it
+    // (CanPowerOff=yes); note the challenge/na cases. macOS always needs
+    // sudo for shutdown-class actions; Windows never does.
+    let capability = null;
+    const isRootNow = typeof process.getuid === 'function' && process.getuid() === 0;
+    if (plan.platform === 'linux' && plan.needsSudo && !isRootNow) {
+      capability = pcnap.probeCapability(action, { platform: plan.platform });
+      if (capability.level === 'yes' && args.sudoMode === 'auto') {
+        plan = pcnap.buildPlan(action, { ...buildOpts, delaySec: args.countdown ? 0 : delaySec, sudoMode: 'never' });
+        if (args.countdown) immediatePlan = plan;
+        plan.note = [plan.note, capability.detail].filter(Boolean).join(' ');
+      } else if (capability.level === 'challenge' && args.sudoMode === 'auto') {
+        plan.note = [plan.note, `${capability.detail} In a terminal shutpc will ask: sudo, or the logind password prompt.`].filter(Boolean).join(' ');
+      } else if (capability.level === 'na') {
+        plan.note = [plan.note, capability.detail].filter(Boolean).join(' ');
+      }
+    }
+
+    const makeReport = (extra = {}) => ({
+      tool: 'shutpc',
+      version,
+      action,
+      platform: plan.platform,
+      delaySec,
+      target: target.toISOString(),
+      formattedDelay,
+      input: rawInput !== undefined ? String(rawInput) : null,
+      message: args.message,
+      force: args.force,
+      countdown: args.countdown,
+      dryRun: args.dryRun,
+      format,
+      command: plan.displayCommand,
+      argv: plan.argv,
+      needsSudo: plan.needsSudo,
+      usedSudo: plan.usedSudo,
+      note: plan.note || '',
+      capability: capability ? capability.level : null,
+      ...extra,
+    });
+    const printJson = (extra) => console.log(JSON.stringify(makeReport(extra)));
+
+    if (!args.quiet && !args.json) {
       if (args.dryRun) console.log('🧪 Dry run — nothing will be executed.');
       const when =
-        delaySec > 0
-          ? ` — in ${formattedDelay}` + (rawInput !== undefined ? ` (from "${rawInput}")` : '') + ` · at ${pcnap.formatClock(target)}`
-          : '';
+        action === 'caffeine'
+          ? delaySec > 0
+            ? ` — keep awake for ${formattedDelay}` + (rawInput !== undefined ? ` (from "${rawInput}")` : '') + ` · until ${pcnap.formatClock(target)}`
+            : ' — keep awake until Ctrl-C'
+          : delaySec > 0
+            ? ` — in ${formattedDelay}` + (rawInput !== undefined ? ` (from "${rawInput}")` : '') + ` · at ${pcnap.formatClock(target)}`
+            : '';
       console.log(`${action === 'shutdown' ? '🛑' : '▶'} ${action}${when}`);
       if (args.countdown) {
-        console.log(`⏳ Countdown: pcnap stays running (${countdownNow} left), then executes at zero.`);
+        console.log(`⏳ Countdown: shutpc stays running (${countdownNow} left), then executes at zero.`);
         console.log(`   Command: ${immediatePlan && immediatePlan.displayCommand ? immediatePlan.displayCommand : '(informational — see note)'}`);
       } else if (plan.displayCommand) {
         console.log(`   Command: ${plan.displayCommand}`);
+      }
+      if (plan.needsSudo || capability) {
+        console.log(`   Privilege: ${pcnap.describePrivilege(plan, capability)}`);
       }
       if (args.verbose) {
         console.log(
@@ -429,12 +578,14 @@ async function main(argv = process.argv.slice(2)) {
       }
       if (plan.note) console.log(`   Note: ${plan.note}`);
       if (!args.countdown && delaySec > 0 && ['shutdown', 'reboot', 'halt'].includes(action) && !args.dryRun) {
-        console.log('   Cancel anytime with: pcnap abort');
+        console.log('   Cancel anytime with: shutpc abort');
       }
     }
 
     if (args.countdown && args.dryRun) {
-      if (!args.quiet) {
+      if (args.json) {
+        printJson({ executed: false });
+      } else if (!args.quiet) {
         console.log(`   First tick would show: ${countdownNow}`);
         console.log('Dry run only — nothing was executed. Remove --dry-run to run it for real.');
       }
@@ -456,6 +607,18 @@ async function main(argv = process.argv.slice(2)) {
         console.log('Cancelled — nothing was executed.');
         return 130;
       }
+      if (capability && capability.level === 'challenge' && args.sudoMode === 'auto') {
+        const choice = (
+          await ensureRl().question('logind needs a password for this. Use sudo, or run without sudo and answer the system prompt? [sudo|user] [sudo]: ')
+        )
+          .trim()
+          .toLowerCase();
+        if (choice === 'user' || choice === 'no' || choice === 'n') {
+          plan = pcnap.buildPlan(action, { ...buildOpts, delaySec: args.countdown ? 0 : delaySec, sudoMode: 'never' });
+          if (args.countdown) immediatePlan = plan;
+          console.log('Running without sudo — watch for the system authentication prompt.');
+        }
+      }
     }
 
     if (args.countdown) {
@@ -476,7 +639,7 @@ async function main(argv = process.argv.slice(2)) {
           intervalMs: 200,
           isCancelled: () => cancelled,
           onTick: (remaining, rendered) => {
-            if (args.quiet || remaining === lastShown) return;
+            if (args.quiet || args.json || remaining === lastShown) return;
             lastShown = remaining;
             if (process.stdout.isTTY) {
               process.stdout.write(`\r\x1b[K⏳ ${rendered} left — ${action} at ${pcnap.formatClock(target)} (Ctrl-C cancels)`);
@@ -487,7 +650,7 @@ async function main(argv = process.argv.slice(2)) {
         });
       } catch (err) {
         process.removeListener('SIGINT', onSigint);
-        if (process.stdout.isTTY) process.stdout.write('\n');
+        if (process.stdout.isTTY && !args.json) process.stdout.write('\n');
         if (err && err.code === 'PCNAP_COUNTDOWN_CANCELLED') {
           console.error('Countdown cancelled — nothing was executed.');
           return 130;
@@ -495,12 +658,13 @@ async function main(argv = process.argv.slice(2)) {
         throw err;
       }
       process.removeListener('SIGINT', onSigint);
-      if (process.stdout.isTTY && !args.quiet) process.stdout.write('\n');
+      if (process.stdout.isTTY && !args.quiet && !args.json) process.stdout.write('\n');
     }
 
     try {
       const result = pcnap.runPlan(plan, { dryRun: args.dryRun });
       if (result.status !== 0) {
+        if (args.json) printJson({ executed: false, status: result.status });
         console.error(`Command failed with exit code ${result.status}: ${plan.displayCommand}`);
         return result.status || 1;
       }
@@ -509,17 +673,21 @@ async function main(argv = process.argv.slice(2)) {
       return 1;
     }
 
-    if (!args.quiet) {
+    if (args.json) {
+      printJson({ executed: !args.dryRun, status: 0 });
+    } else if (!args.quiet) {
       if (args.dryRun) {
         console.log('Dry run only — nothing was executed. Remove --dry-run to run it for real.');
       } else if (action === 'abort') {
         console.log('Abort requested.');
       } else if (action === 'status') {
         console.log('Done.');
+      } else if (action === 'caffeine') {
+        console.log(delaySec > 0 ? `Done — caffeine hold finished (${formattedDelay}).` : 'Done — caffeine released.');
       } else if (args.countdown) {
         console.log(`Done — executed: ${plan.displayCommand}`);
       } else if (delaySec > 0) {
-        console.log(`Done — ${action} scheduled in ${formattedDelay} (at ${pcnap.formatClock(target)}). Cancel with: pcnap abort`);
+        console.log(`Done — ${action} scheduled in ${formattedDelay} (at ${pcnap.formatClock(target)}). Cancel with: shutpc abort`);
       } else {
         console.log(`Done — executed: ${plan.displayCommand}`);
       }

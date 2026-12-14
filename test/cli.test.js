@@ -18,11 +18,12 @@ function expectedShutdown90() {
 test('--help and --version', () => {
   const help = run(['--help']);
   assert.equal(help.status, 0);
-  assert.match(help.stdout, /pcnap.*shutdown/s);
+  assert.match(help.stdout, /shutpc.*shutdown/s);
   assert.match(help.stdout, /--countdown/);
+  assert.match(help.stdout, /caffeine/);
   const ver = run(['--version']);
   assert.equal(ver.status, 0);
-  assert.match(ver.stdout, /^pcnap 0\.1\.0/);
+  assert.match(ver.stdout, /^shutpc 0\.1\.0/);
 });
 
 test('dry-run shutdown --in 90m shows canonical 1h 30m and the OS command', () => {

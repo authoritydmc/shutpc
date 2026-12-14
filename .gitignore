@@ -1,3 +1,14 @@
 node_modules/
 *.tgz
 .DS_Store
+
+# Secrets / credentials — never commit these (see README "Security & secrets")
+*.token
+npm.token
+.npmrc
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+credentials*

@@ -1,13 +1,13 @@
 # Contributing
 
-Thanks for helping make `pcnap` better. Zero-dependency is a design rule:
+Thanks for helping make `shutpc` better. Zero-dependency is a design rule:
 the package must run with nothing but Node ≥ 18 and the OS's own tools.
 
 ## Setup
 
 ```sh
-git clone https://github.com/authoritydmc/pcnap.git
-cd pcnap
+git clone https://github.com/authoritydmc/shutpc.git
+cd shutpc
 npm test                                  # must pass before anything else
 node bin/pcnap.js shutdown --in 90m --dry-run
 ```
@@ -31,6 +31,9 @@ node bin/pcnap.js shutdown --in 90m --dry-run
 | `lib/parseTime.js` | `--in` / `--at` / `--delay` parsing + canonical display |
 | `lib/format.js` | `--format` presets and `%`-templates, countdown rendering |
 | `lib/countdown.js` | live countdown engine (injectable clock) |
+| `lib/capability.js` | logind `Can*` probing (sudo or not?) + privilege descriptions |
+| `lib/doctor.js` | `shutpc doctor` machine diagnostics |
+| `lib/completions.js` | shell completion generators (aliases included) |
 | `lib/platforms/{linux,macos,windows}.js` | per-OS command builders |
 | `lib/platforms/index.js` | platform router + sudo handling |
 | `lib/execute.js` | no-shell `spawn` execution |

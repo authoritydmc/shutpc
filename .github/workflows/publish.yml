@@ -1,6 +1,6 @@
 name: Publish
 
-# Auto-publish pcnap to npm using the NPM_TOKEN repository secret.
+# Auto-publish shutpc to npm using the NPM_TOKEN repository secret.
 # Triggers: a GitHub Release, a v* tag push, or manual dispatch.
 # If the version in package.json is already on npm, the publish step is
 # skipped (green run, no duplicate-version error).
@@ -43,12 +43,12 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $VERSION. Bump with: npm version <x.y.z>"
             exit 1
           fi
-          if npm view "pcnap@$VERSION" version >/dev/null 2>&1; then
+          if npm view "shutpc@$VERSION" version >/dev/null 2>&1; then
             echo "published=true" >> "$GITHUB_OUTPUT"
-            echo "pcnap@$VERSION is already on npm — skipping publish."
+            echo "shutpc@$VERSION is already on npm — skipping publish."
           else
             echo "published=false" >> "$GITHUB_OUTPUT"
-            echo "pcnap@$VERSION is not on npm yet — will publish."
+            echo "shutpc@$VERSION is not on npm yet — will publish."
           fi
 
       - name: Publish to npm
@@ -60,4 +60,4 @@ jobs:
       - name: Summary
         if: steps.check.outputs.published == 'true'
         run: |
-          echo "No publish needed: pcnap@${{ steps.check.outputs.version }} already exists on npm."
+          echo "No publish needed: shutpc@${{ steps.check.outputs.version }} already exists on npm."

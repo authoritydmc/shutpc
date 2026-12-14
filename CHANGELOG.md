@@ -1,34 +1,36 @@
 # Changelog
 
-All notable changes to pcnap are documented here. Format follows
+All notable changes to shutpc are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Fixed
-
-- Date-dependent `formatCountdown(..., 'target')` test that only passed when
-  run on the target's calendar day (`formatClock` now takes an injectable
-  `now`).
-
-### Added
-
-- npm auto-publish workflow (release / `v*` tag / manual dispatch) using the
-  `NPM_TOKEN` repository secret, with an already-published version guard.
-
-## [0.1.0] - 2026-12-15
+## [0.1.0] - 2026-12-14
 
 Initial release.
 
 - Cross-platform shutdown, reboot, halt, suspend/sleep, hibernate,
   hybrid-sleep, logoff, lock, abort/cancel and status on Linux (systemd),
-  macOS and Windows.
+  macOS and Windows — including Windows delayed sleep/hibernate/logoff/lock
+  via Task Scheduler (`schtasks`).
+- **Caffeine mode** (`caffeine`/`keep-awake`): keep the machine awake with a
+  time argument (`--in 2h`) or until Ctrl-C (logind inhibitor on Linux,
+  `caffeinate` on macOS, `SetThreadExecutionState` on Windows).
 - Smart time parsing: `90m`, `1.5h`, `1h30m`, `3400s`, `1 hour 30 minutes`,
-  `PT1H30M`, `1:30`, bare numbers, `--at HH:MM`, `--delay <seconds>` —
-  always displayed canonically with the firing clock time.
+  `PT1H30M`, `1:30`, bare numbers, `--at HH:MM`, `--delay <seconds>`, plus
+  verbal routes (`shutpc in 90m`, `shutpc at 23:30`) — always displayed
+  canonically with the firing clock time.
 - `--countdown` live ticking mode with `--format` presets (`human`, `clock`,
   `seconds`, `iso8601`, `verbose`, `target`) and `%`-token templates.
-- Confirmation prompts, `--dry-run` previews, no-shell command execution,
-  automatic `sudo` handling, interactive menu, zero dependencies.
-- `pcnap` and `shtudown` binaries.
+- Linux privilege detection: probes logind `Can*` capabilities and runs
+  without sudo when the session allows it; asks “sudo or logind prompt?” when
+  logind would challenge; macOS always uses sudo. `shutpc doctor` reports
+  tools, capabilities and privilege path for the machine.
+- `--json` machine-readable plans, `doctor` diagnostics, shell completions
+  (`bash|zsh|fish|powershell`), confirmation prompts, `--dry-run` previews,
+  no-shell command execution, interactive menu. Zero dependencies.
+- Published as `shutpc`; `nap`, `napnow`, `pcnap`, `shtudown`, `byeputer`,
+  `shutdown-cli` and `poweroff-cli` ship as alias commands.
+- npm auto-publish workflow (release / `v*` tag / manual dispatch) using the
+  `NPM_TOKEN` repository secret, with an already-published version guard.

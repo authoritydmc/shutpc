@@ -1,75 +1,81 @@
-# Releasing pcnap to npm
+# Releasing shutpc to npm
 
-The package is publish-ready as-is (`0.1.0`). Publishing is a deliberate,
-one-time-claims-the-name step — do it when you're ready, in about five minutes:
+The package is publish-ready. Publishing is the one-time step that claims the
+name; after that, releases are fully automated through CI.
+
+> Naming history: the first candidate name, `pcnap`, was **rejected by npm at
+> publish time** as too similar to the existing `p-map` package (403) — even
+> though the name itself was unregistered. The published name is therefore
+> **`shutpc`**, with every other candidate (`napnow`, `pcnap`, `shtudown`, …)
+> shipped as a command alias (see `bin` in `package.json`).
+> Fallbacks if `shutpc` is ever guard-rejected: `napnow`, then the scoped
+> `@authoritydmc/shutpc` (or `@authoritydmc/pcnap`).
 
 ## 1. Sanity-check locally
 
 ```sh
 npm test
-node bin/pcnap.js shutdown --in 90m --dry-run      # expect: in 1h 30m · shutdown -h +90 (your OS's form)
+node bin/pcnap.js shutdown --in 90m --dry-run      # expect: in 1h 30m · the OS command for this platform
+node bin/pcnap.js doctor                            # tools + logind capabilities on this machine
 npm pack --dry-run                                  # eyeball the file list: bin/, lib/, README, LICENSE, package.json
 ```
 
 ## 2. npm token → GitHub secret (already set up)
 
-The token in `~/npm.token` was published with locally **and** stored as the
-repository secret `NPM_TOKEN` (set 2026-12-14 via
+The token in `~/npm.token` authenticates as the `authoritydmc` npm user and
+is stored as the repository secret **`NPM_TOKEN`** (encrypted; set via
 `tr -d '[:space:]' < ~/npm.token | gh secret set NPM_TOKEN`), so GitHub
-Actions can publish without you. To rotate it later:
+Actions can publish without you. The token file itself lives outside the
+repo, is gitignored (`*.token`, `.npmrc`, …), and should also be kept in a
+password manager. To rotate it later:
 
 ```sh
 # create an Automation (or granular, publish-allowed) token on npmjs.com, save to ~/npm.token, then:
-tr -d '[:space:]' < ~/npm.token | gh secret set NPM_TOKEN --repo authoritydmc/pcnap
-gh secret list --repo authoritydmc/pcnap        # lists the name/date only, never the value
+chmod 600 ~/npm.token
+tr -d '[:space:]' < ~/npm.token | gh secret set NPM_TOKEN --repo authoritydmc/shutpc
+gh secret list --repo authoritydmc/shutpc        # lists name/date only, never the value
 ```
 
-Never commit the token file, and prefer moving it into a password manager.
-
-CLI alternative (no CI — just this machine):
-
-```sh
-npm login        # or: npm adduser — browser/2FA flow; creates an account if needed
-npm whoami       # should print your npm username (it is NOT logged in by default on a fresh machine)
-```
-
-Notes:
-- The name **`pcnap`** was verified free on the npm registry when this repo
-  was created. npm names are first-come-first-served — publish soon to claim it.
+Never commit the token file or print the token. Manual one-off publishing
+from this machine also works with a temporary npmrc that interpolates the
+env var — see git history of this file for the pattern; never write the
+literal token into any tracked file.
 
 ## 3. Publish
 
-Option A — from your machine:
+Normal path (auto-publish CI/CD, uses the `NPM_TOKEN` secret): bump the
+version, push with tags, and the `Publish` workflow tests, checks whether
+that version is already on npm (skips cleanly if so), and publishes with
+provenance.
 
 ```sh
-npm version 0.1.0          # if bumping; or skip if package.json already says the target version
+npm version patch        # or minor/major — bumps package.json, commits, tags v0.x.y
 git push origin main --follow-tags
-npm publish --access public
+gh run list --workflow publish.yml               # watch the auto-publish
 ```
 
-Option B — via GitHub (auto-publish CI/CD, uses the `NPM_TOKEN` secret):
-create a GitHub Release, push a matching `v<version>` tag, or run the
-`Publish` workflow manually (`gh workflow run publish.yml`). It runs the
-tests, checks whether that version is already on npm (skips cleanly if so),
-and publishes with provenance. That's the normal path for every release
-after the first:
+Manual dispatch also works at any time: `gh workflow run publish.yml`
+(publishes whatever version is in `package.json` if it isn't on npm yet).
+
+One-off manual fallback:
 
 ```sh
-npm version patch        # bumps package.json + commits + tags v0.x.y
-git push origin main --follow-tags
-# → CI publishes pcnap@0.x.y automatically; watch: gh run list --workflow publish.yml
+NPM_TOKEN="$(tr -d '[:space:]' < ~/npm.token)" NPM_CONFIG_USERCONFIG=/tmp/npmrc npm publish --access public
+# where /tmp/npmrc contains one line: //registry.npmjs.org/:_authToken=${NPM_TOKEN}
 ```
 
 ## 4. Verify the published package (clean directory!)
 
 ```sh
-mkdir -p /tmp/pcnap-check && cd /tmp/pcnap-check
-npx pcnap shutdown --in 90m --dry-run     # must print the plan, run nothing
-npx pcnap --version
+mkdir -p /tmp/shutpc-check && cd /tmp/shutpc-check
+npx shutpc shutdown --in 90m --dry-run     # must print the plan, run nothing
+npx shutpc --version
+npm install -g --prefix /tmp/shutpc-check/prefix shutpc   # optional: verify every alias bin
+/tmp/shutpc-check/prefix/bin/napnow --version && /tmp/shutpc-check/prefix/bin/pcnap --version
 ```
 
 ## 5. Aftercare
 
 - [ ] Move the CHANGELOG `[Unreleased]` section under the version heading with the release date.
-- [ ] Tweet/post the `npx pcnap …` one-liner somewhere; the README badges go live automatically.
-- [ ] Future releases: bump, `npm publish`, push tag. That's the whole ritual.
+- [ ] Tweet/post the `npx shutpc …` one-liner somewhere; the README badges go live automatically.
+- [ ] Future releases: bump, push tag — that's the whole ritual.

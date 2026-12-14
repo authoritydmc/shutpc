@@ -1,16 +1,16 @@
 {
-  "name": "pcnap",
+  "name": "shutpc",
   "version": "0.1.0",
-  "description": "Schedule shutdown, reboot, sleep or hibernate from the terminal — on Linux, macOS and Windows. One command: npx pcnap shutdown --in 90m",
+  "description": "Shut down, reboot, sleep, hibernate or keep your PC awake (caffeine mode) from the terminal — Linux, macOS and Windows. One command: npx shutpc shutdown --in 90m",
   "license": "MIT",
   "author": "Raj Dubey",
-  "homepage": "https://github.com/authoritydmc/pcnap#readme",
+  "homepage": "https://github.com/authoritydmc/shutpc#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/authoritydmc/pcnap.git"
+    "url": "git+https://github.com/authoritydmc/shutpc.git"
   },
   "bugs": {
-    "url": "https://github.com/authoritydmc/pcnap/issues"
+    "url": "https://github.com/authoritydmc/shutpc/issues"
   },
   "keywords": [
     "shutdown",
@@ -19,6 +19,8 @@
     "sleep",
     "hibernate",
     "suspend",
+    "caffeine",
+    "keep-awake",
     "cli",
     "terminal",
     "cross-platform",
@@ -35,8 +37,14 @@
     "./package.json": "./package.json"
   },
   "bin": {
+    "shutpc": "./bin/pcnap.js",
+    "nap": "./bin/pcnap.js",
+    "napnow": "./bin/pcnap.js",
     "pcnap": "./bin/pcnap.js",
-    "shtudown": "./bin/pcnap.js"
+    "shtudown": "./bin/pcnap.js",
+    "byeputer": "./bin/pcnap.js",
+    "shutdown-cli": "./bin/pcnap.js",
+    "poweroff-cli": "./bin/pcnap.js"
   },
   "files": [
     "bin/",
