@@ -13,7 +13,11 @@ test('preset formats', () => {
   assert.equal(formatCountdown(5400, target, 'seconds'), '5400');
   assert.equal(formatCountdown(5400, target, 'iso8601'), 'PT1H30M');
   assert.equal(formatCountdown(5400, target, 'verbose'), '1 hour 30 minutes');
-  assert.equal(formatCountdown(5400, target, 'target'), '03:57');
+  // 'target' shows HH:MM when the firing time is "today" relative to `now`,
+  // and prefixes the date otherwise — pass `now` explicitly so the test does
+  // not depend on the date it happens to run on (this flaked in CI once).
+  assert.equal(formatCountdown(5400, target, 'target', new Date(2026, 11, 14, 2, 0, 0)), '03:57');
+  assert.equal(formatCountdown(5400, target, 'target', new Date(2026, 11, 13, 2, 0, 0)), '2026-12-14 03:57');
   assert.equal(formatCountdown(0, target, 'clock'), '00:00:00');
 });
 

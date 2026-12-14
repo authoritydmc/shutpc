@@ -1,19 +1,29 @@
 name: Publish
 
-# Dormant until a GitHub Release is published (see RELEASING.md).
-# Requires an NPM_TOKEN secret (npm Automation token) — or switch to npm
-# Trusted Publishing and drop the token. --provenance needs a public repo.
+# Auto-publish pcnap to npm using the NPM_TOKEN repository secret.
+# Triggers: a GitHub Release, a v* tag push, or manual dispatch.
+# If the version in package.json is already on npm, the publish step is
+# skipped (green run, no duplicate-version error).
+# Token setup: gh secret set NPM_TOKEN (see RELEASING.md).
 
 on:
   release:
     types: [published]
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: npm-publish
+  cancel-in-progress: false
 
 jobs:
   publish:
     runs-on: ubuntu-latest
-    permissions:
-      id-token: write
-      contents: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,6 +32,31 @@ jobs:
           registry-url: https://registry.npmjs.org
       - run: npm ci
       - run: npm test
-      - run: npm publish --access public --provenance
+
+      - name: Check whether this version is already published
+        id: check
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "v$VERSION" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match package.json version $VERSION. Bump with: npm version <x.y.z>"
+            exit 1
+          fi
+          if npm view "pcnap@$VERSION" version >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "pcnap@$VERSION is already on npm — skipping publish."
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            echo "pcnap@$VERSION is not on npm yet — will publish."
+          fi
+
+      - name: Publish to npm
+        if: steps.check.outputs.published == 'false'
+        run: npm publish --access public --provenance
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+
+      - name: Summary
+        if: steps.check.outputs.published == 'true'
+        run: echo "No publish needed: pcnap@${{ steps.check.outputs.version }} already exists on npm."

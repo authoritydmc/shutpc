@@ -6,6 +6,17 @@ All notable changes to pcnap are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Date-dependent `formatCountdown(..., 'target')` test that only passed when
+  run on the target's calendar day (`formatClock` now takes an injectable
+  `now`).
+
+### Added
+
+- npm auto-publish workflow (release / `v*` tag / manual dispatch) using the
+  `NPM_TOKEN` repository secret, with an already-published version guard.
+
 ## [0.1.0] - 2026-12-15
 
 Initial release.
