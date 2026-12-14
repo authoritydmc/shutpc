@@ -2,6 +2,17 @@ node_modules/
 *.tgz
 .DS_Store
 
+# Python build artifacts (python/)
+__pycache__/
+*.py[cod]
+*.egg-info/
+python/dist/
+python/build/
+.venv/
+
+# Rust build artifacts (rust/)
+rust/target/
+
 # Secrets / credentials — never commit these (see README "Security & secrets")
 *.token
 npm.token

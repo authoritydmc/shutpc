@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shutpc"
+version = "0.3.2"
+description = "Schedule shutdown, reboot, sleep, hibernate or keep-awake (caffeine mode) from the terminal — Linux, macOS and Windows. One command: shutpc 90m"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Raj Dubey" }]
+keywords = ["shutdown", "poweroff", "reboot", "sleep", "hibernate", "suspend", "caffeine", "keep-awake", "cli", "terminal", "cross-platform", "timer", "countdown"]
+classifiers = [
+  "Environment :: Console",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Desktop Environment",
+]
+dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/authoritydmc/shutpc"
+Repository = "https://github.com/authoritydmc/shutpc"
+Issues = "https://github.com/authoritydmc/shutpc/issues"
+
+[project.scripts]
+shutpc = "shutpc.cli:main"
+nap = "shutpc.cli:main"
+napnow = "shutpc.cli:main"
+pcnap = "shutpc.cli:main"
+shtudown = "shutpc.cli:main"
+byeputer = "shutpc.cli:main"
+shutdown-cli = "shutpc.cli:main"
+poweroff-cli = "shutpc.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
