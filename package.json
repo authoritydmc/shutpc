@@ -1,6 +1,6 @@
 {
   "name": "shutpc",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "Shut down, reboot, sleep, hibernate or keep your PC awake (caffeine mode) from the terminal — Linux, macOS and Windows. One command: npx shutpc shutdown --in 90m",
   "license": "MIT",
   "author": "Raj Dubey",
