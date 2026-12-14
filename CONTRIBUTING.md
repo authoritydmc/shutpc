@@ -1,7 +1,7 @@
 # Contributing
 
 Thanks for helping make `shutpc` better. Zero-dependency is a design rule:
-the package must run with nothing but Node ≥ 18 and the OS's own tools.
+the package must run with nothing but Node ≥ 22 and the OS's own tools.
 
 ## Setup
 

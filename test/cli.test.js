@@ -35,7 +35,7 @@ test('dry-run shutdown --in 90m shows canonical 1h 30m and the OS command', () =
 });
 
 test('smart routing: bare duration and compound inputs', () => {
-  for (const args of [['90m'], ['--in', '90'], ['shutdown', '1h 30m'], ['--in', 'PT1H30M']]) {
+  for (const args of [['90m'], ['1.5h'], ['--in', '90'], ['shutdown', '1h 30m'], ['--in', 'PT1H30M']]) {
     const r = run([...args, '--dry-run', '--no-sudo']);
     assert.equal(r.status, 0, `${args.join(' ')}: ${r.stdout} ${r.stderr}`);
     assert.match(r.stdout, /in 1h 30m/);
@@ -44,6 +44,10 @@ test('smart routing: bare duration and compound inputs', () => {
   const secs = run(['shutdown', '--in', '3400s', '--dry-run', '--no-sudo']);
   assert.equal(secs.status, 0);
   assert.match(secs.stdout, /in 56m 40s/);
+  // Shortest form: bare seconds, no action word and no --in at all.
+  const bareSecs = run(['3400s', '--dry-run', '--no-sudo']);
+  assert.equal(bareSecs.status, 0, bareSecs.stderr);
+  assert.match(bareSecs.stdout, /shutdown — in 56m 40s/);
   assert.ok(secs.stdout.includes(process.platform === 'win32' ? '/t 3400' : '+57'), secs.stdout);
 });
 

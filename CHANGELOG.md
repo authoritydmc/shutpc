@@ -4,7 +4,28 @@ All notable changes to shutpc are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-14
+
+### Added
+
+- Man page (`man/shutpc.1`, shipped via npm's `man` field) and reordered
+  `--help` leading with the shortest forms.
+- Shortest-form routing is now front-and-center in docs/help:
+  `shutpc 90m` (shutdown is the default action; `--in` optional).
+
+### Changed
+
+- Requires Node ≥ 22; CI tests Node 22 + 24 (Node 18/20 dropped, both EOL).
+
+### Security
+
+- GitHub Actions updated to latest (checkout v7.0.1, setup-node v7.2.0),
+  pinned by full commit SHA, with Dependabot keeping them current —
+  removes the Node 20 actions-runtime deprecation.
+- Workflows run with least-privilege `contents: read` (publish keeps
+  `id-token: write` for provenance) and `persist-credentials: false`.
+- `parseSessionProps` builds a null-prototype map from logind output.
+- `npm audit` clean (zero dependencies).
 
 ## [0.1.0] - 2026-12-14
 

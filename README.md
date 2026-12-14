@@ -7,6 +7,9 @@
 **Shut down, reboot, sleep, hibernate — or keep your PC awake — from the terminal, on Linux, macOS and Windows. One friendly command, smart time parsing, live countdowns, zero dependencies.**
 
 ```sh
+npx shutpc 90m        # shutdown in 90 minutes — shutdown is the default
+                      # action and --in is optional, so the time is enough
+# explicit form, identical result:
 npx shutpc shutdown --in 90m
 ```
 
@@ -28,6 +31,20 @@ commands run the same tool — pick whichever your fingers remember:
 Only `npx shutpc` fetches the package in one step; the other names exist as
 post-install aliases (npm only resolves the actual package name).
 
+## Man page & help
+
+```sh
+man shutpc            # after a global install (the package ships man/shutpc.1)
+shutpc --help         # condensed help in the terminal
+```
+
+From a clone (no install): `man -l man/shutpc.1`, or install it yourself:
+
+```sh
+mkdir -p ~/.local/share/man/man1 && cp man/shutpc.1 ~/.local/share/man/man1/
+man shutpc            # macOS: use ~/share/man/man1 or `man -l man/shutpc.1`
+```
+
 ## Install
 
 ```sh
@@ -36,7 +53,7 @@ npm install -g shutpc               # or: pnpm add -g shutpc · bun add -g shutp
 shutpc shutdown --in 90m
 ```
 
-Requires Node.js ≥ 18. No dependencies — shutpc only shells out to the tools
+Requires Node.js ≥ 22 (current LTS). No dependencies — shutpc only shells out to the tools
 your OS already ships (`shutdown`, `systemctl`, `pmset`, `caffeinate`, …).
 
 Shell completions: `shutpc completions bash|zsh|fish|powershell` (see below).
@@ -45,7 +62,8 @@ Shell completions: `shutpc completions bash|zsh|fish|powershell` (see below).
 
 | You type | shutpc shows | Linux runs | macOS runs | Windows runs |
 |---|---|---|---|---|
-| `shutpc shutdown --in 90m` | `in 1h 30m · at 04:00` | `shutdown -h +90` (via sudo or logind — see *Privilege*) | `sudo shutdown -h +90` | `shutdown /s /t 5400` |
+| `shutpc 90m` | `in 1h 30m · at 04:00` | `shutdown -h +90` (via sudo or logind — see *Privilege*) | `sudo shutdown -h +90` | `shutdown /s /t 5400` |
+| `shutpc shutdown --in 90m` | same (explicit form) | same | same | same |
 | `npx shutpc off 1h30m` | same | same | same | same |
 | `shutpc in 90m` / `shutpc 90m` | same | same | same | same |
 

@@ -18,10 +18,13 @@ Note: only "npx shutpc …" fetches this package in one go; the other names are
 commands you get after installing it once (npm install -g shutpc).
 
 Usage:
+  shutpc 90m                        shutdown in 90m — time alone is enough:
+                                      the action defaults to shutdown and
+                                      --in is optional (same for 1.5h, 3400s, ...)
+  shutpc shutdown --in 90m          explicit form, identical result
   shutpc <action> [time] [options]
-  shutpc [time]                     (shortcut for: shutpc shutdown [time])
   shutpc in <time>  ·  shutpc at <HH:MM>
-  shutpc --in <time>                (shortcut for: shutpc shutdown --in <time>)
+  shutpc --in <time>  ·  shutpc --at <HH:MM>   (shutdown is the default action)
   shutpc                            (interactive menu, in a terminal)
   shutpc doctor                     (check this machine can run every action)
   shutpc completions <shell>        (bash | zsh | fish | powershell)
@@ -79,7 +82,8 @@ Options:
   -V, --version                     print version
 
 Examples:
-  npx shutpc shutdown --in 90m                      # off in 1.5 hours
+  npx shutpc 90m                                    # off in 1.5 hours (shortest form)
+  npx shutpc shutdown --in 90m                      # explicit form, same thing
   npx shutpc off 1h30m
   npx shutpc in 90m                                 # same thing
   npx shutpc at 23:30                               # shutdown tonight 23:30
@@ -98,6 +102,8 @@ without sudo (CanPowerOff=yes, common on Fedora/desktop) it runs directly; if
 logind would ask for a password it offers sudo or the system prompt; macOS
 always uses sudo. Run "shutpc doctor" to see your machine's answers.
 Cancel native schedules with: shutpc abort
+Man page: shutpc(1) — run "man shutpc" (bundled as man/shutpc.1; global
+installs ship it automatically on Linux/macOS).
 Native equivalents:  Linux: sudo shutdown -h +90 · sudo shutdown -c
                      macOS: sudo shutdown -h +90 · sudo killall shutdown
                      Windows: shutdown /s /t 5400 · shutdown /a

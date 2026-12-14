@@ -1,0 +1,306 @@
+.TH SHUTPC 1 "December 2026" "shutpc 0.2.0" "User Commands"
+.SH NAME
+shutpc \- schedule shutdown, reboot, sleep, hibernate or caffeine mode from the terminal
+.SH SYNOPSIS
+.B shutpc
+.RI [ action ]
+.RI [ time ]
+.RI [ options ]
+.PP
+.B shutpc
+.IR time
+.RI "   (defaults to: shutdown in " time )
+.PP
+.B shutpc doctor
+.PP
+.B shutpc completions
+.IR shell
+.SH DESCRIPTION
+.B shutpc
+schedules power actions (shutdown, reboot, sleep, hibernate, logoff, lock)
+or keeps the machine awake (caffeine mode) on Linux, macOS and Windows,
+using only the operating system's own tools. It has zero dependencies
+beyond Node.js (>=22) and the OS commands listed under
+.B SEE ALSO
+below.
+.PP
+The default action is
+.BR shutdown :
+naming only a time is enough, and the
+.B \-\-in
+flag is optional. For example,
+.I "shutpc 90m" ,
+.I "shutpc in 90m" ,
+.I "shutpc \-\-in 90m"
+and
+.I "shutpc shutdown \-\-in 90m"
+are all the same command.
+.PP
+Every plan is shown before anything runs: the canonical duration, the
+wall\-clock time it fires at, the exact OS command, any notes, and which
+privilege path will be used (see
+.B PRIVILEGE
+below). Power actions ask for confirmation unless
+.B \-\-yes
+is given, and refuse to run unattended in a non\-terminal without it.
+Use
+.B \-\-dry\-run
+to preview a plan without executing anything.
+.PP
+With no arguments in a terminal,
+.B shutpc
+opens an interactive menu.
+.PP
+Aliases: after installing the
+.B shutpc
+package, the same program is also available as
+.BR nap ,
+.BR napnow ,
+.BR pcnap ,
+.BR shtudown ,
+.BR byeputer ,
+.BR shutdown\-cli
+and
+.BR poweroff\-cli .
+Only
+.I "npx shutpc"
+fetches the package in one step.
+.SH ACTIONS
+.TP
+.B shutdown | off | poweroff
+Power off after the given time (default action).
+.TP
+.B reboot | restart
+Restart after the given time.
+.TP
+.B halt
+Halt the system (power off as well on macOS and Windows).
+.TP
+.B suspend | sleep | standby
+Suspend to RAM / sleep. On Windows the delayed form uses Task Scheduler.
+.TP
+.B hibernate
+Hibernate to disk. On macOS this is the same state as sleep (see
+.BR pmset (8)
+hibernatemode).
+.TP
+.B hybrid\-sleep
+Hybrid sleep (suspend with hibernation image), where supported.
+.TP
+.B logoff | logout | signout
+Log off the current session. Delayed forms are supported on Windows
+(Task Scheduler); on Linux/macOS logoff is immediate.
+.TP
+.B lock
+Lock the screen. On macOS this starts the screensaver; it counts as
+locked only if "require password after sleep or screen saver" is enabled
+in macOS settings.
+.TP
+.B caffeine | keep\-awake | awake
+Keep the machine awake for the given time, or until Ctrl\-C if no time
+is given. Linux: logind idle inhibitor via
+.BR systemd\-inhibit (1).
+macOS:
+.BR caffeinate (1).
+Windows: SetThreadExecutionState via PowerShell (power settings unchanged).
+.TP
+.B abort | cancel | stop
+Cancel a previously scheduled action (per\-OS native cancel plus, on
+Windows, the shutpc Task Scheduler jobs listed in the printed note).
+.TP
+.B status
+Show scheduled jobs where the OS exposes them.
+.TP
+.B doctor
+Diagnose this machine: platform, Node version, root/sudo status, whether
+every OS tool shutpc needs is on
+.BR PATH ,
+and on Linux the logind
+.I Can*
+capabilities. Exits 1 if anything is missing. Combine with
+.B \-\-json
+for machine\-readable output.
+.TP
+.B completions
+.I shell
+Print a shell completion script for
+.IR bash ,
+.IR zsh ,
+.IR fish
+or
+.IR powershell
+for shutpc and all its aliases.
+.SH TIME ARGUMENTS
+Times are parsed smartly and always redisplayed canonically together
+with the firing clock time (for example input
+.I 90m
+is shown as "1h 30m").
+.TP
+.B \-\-in,\ \-\-after\ \fItime\fR | in\ \fItime\fR
+Delay from now: \fI90m\fR, \fI90\fR (bare numbers with
+.B \-\-in
+are minutes), \fI1.5h\fR, \fI1h30m\fR, \fI"1h 30m"\fR,
+\fI"1 hour 30 minutes"\fR, \fI3400s\fR, \fI2h30m\fR, \fI1:30\fR,
+ISO\-8601 durations such as \fIPT1H30M\fR. Units:
+.BR s , sec , m , min , h , hr , d , w .
+A bare time as the only positional argument means "shutdown in <time>".
+On Linux and macOS, durations with a seconds remainder are rounded
+.B up
+to whole minutes (the native granularity) and the plan says so;
+on Windows the exact seconds are used.
+.TP
+.B \-\-at\ \fItime\fR | at\ \fItime\fR
+Fire at a wall\-clock time: \fI23:30\fR (tomorrow if already past),
+\fItomorrow 07:00\fR, or a full ISO datetime such as
+\fI2026\-12\-25T07:00\fR.
+.TP
+.B \-\-delay,\ \-\-timeout\ \fIseconds\fR
+Delay in seconds (bare numbers here are seconds, unlike
+.BR \-\-in ).
+.TP
+.B now
+Run immediately (also the default when no time is given).
+.SH OPTIONS
+.TP
+.B \-\-countdown
+Stay in the foreground showing a live countdown, then run the action at
+zero. Closing the terminal or pressing Ctrl\-C cancels; nothing runs.
+Without this flag the timer is handed to the OS and shutpc exits at once.
+Not applicable to
+.BR abort ,
+.BR status
+or
+.BR caffeine
+(caffeine itself waits).
+.TP
+.BI \-\-format\ fmt , \-\-fmt\ fmt , \-\-countdown\-format\ fmt
+How durations are rendered. Presets:
+.BR human
+(default, e.g. "1h 30m"),
+.BR clock
+("01:30:00" remaining),
+.BR seconds ,
+.BR iso8601
+("PT1H30M"),
+.BR verbose
+("1 hour 30 minutes"),
+.BR target
+(the firing clock time). Any other value is a template: literal text
+plus tokens
+.BR %d " " %H " " %M " " %S
+(days/hours/minutes/seconds remaining, components),
+.BR %h " " %m " " %s
+(total hours/minutes/seconds),
+.BR %T " " %t " " %D
+(target HH:MM:SS / HH:MM / YYYY\-MM\-DD) and %% for a literal percent.
+Unknown tokens are an error.
+.TP
+.BI \-m , \-\-message\ text
+Message shown by the OS at shutdown (Linux broadcast, Windows /c;
+macOS shutdown has no message argument and shutpc says so).
+.TP
+.B \-y, \-\-yes
+Skip the confirmation prompt (required for unattended power actions).
+.TP
+.B \-n, \-\-dry\-run
+Print the exact OS command and run nothing.
+.TP
+.B \-f, \-\-force
+Force applications closed where the OS supports it (Windows /f).
+.TP
+.B \-\-json
+Print one machine\-readable JSON plan instead of human\-readable text
+(intended together with
+.B \-\-yes
+or
+.BR \-\-dry\-run ).
+.TP
+.B \-\-sudo , \-\-no\-sudo
+Always / never prefix
+.BR sudo
+on Linux and macOS. Default: automatic (see
+.BR PRIVILEGE ).
+.TP
+.B \-q, \-\-quiet
+Suppress plan, countdown and status chatter (errors still print).
+.TP
+.B \-v, \-\-verbose
+Extra detail: platform, raw delay seconds, sudo decision, format.
+.TP
+.B \-h, \-\-help
+Print help. \fB\-V\fR, \fB\-\-version\fR prints the version.
+.SH EXAMPLES
+.PP
+.nf
+shutpc 90m                                  # shutdown in 1.5 hours
+npx shutpc in 90m                           # same, without installing
+shutpc shutdown --in 1.5h                   # explicit form, same thing
+shutpc at 23:30                             # shutdown tonight at 23:30
+shutpc reboot --at tomorrow 07:00
+shutpc sleep --in 30m --countdown --format clock
+shutpc caffeine --in 2h                     # stay awake for a download/render
+shutpc shutdown --in 3400s --dry-run        # preview: in 56m 40s, runs nothing
+shutpc shutdown --in 90m --dry-run --json   # preview, machine\-readable
+shutpc abort                                # cancel the scheduled shutdown
+shutpc doctor                               # can this machine do everything?
+.fi
+.SH PRIVILEGE
+On Linux shutpc probes logind first (read\-only
+.IR "loginctl show\-session" ):
+if the session may perform the action unprivileged
+.RI ( CanPowerOff=yes " and friends, common on Fedora/desktop sessions)
+it runs without sudo. If logind would require authentication
+.RI ( =challenge )
+an interactive terminal is asked whether to use sudo or the logind
+(polkit) password prompt; non\-interactive runs use sudo. If logind
+denies it, or no session can be probed (plain SSH/tmux), sudo is used.
+On macOS shutdown\-class actions always require root. On Windows no
+elevation is involved. Every plan prints a "Privilege:" line, and
+.B shutpc doctor
+shows the raw capabilities for the current machine.
+.SH EXIT STATUS
+.TP
+.B 0
+Success (including successful dry runs).
+.TP
+.B 1
+The OS command failed, or
+.B doctor
+found missing tools / an unsupported platform.
+.TP
+.B 2
+Usage error: unknown action or flag, conflicting time options, a power
+action refused without confirmation in a non\-terminal, invalid time
+or format, unsupported delay combination.
+.TP
+.B 130
+Cancelled by the user (answered "no" at the prompt, or Ctrl\-C during
+a countdown); nothing was executed.
+.SH NOTES
+Commands are executed directly as argument arrays, never through a
+shell, so messages and times cannot inject shell commands.
+shutpc needs no credentials and stores no state; scheduled actions live
+in the OS scheduler (systemd/logind, pmset/shutdown, Task Scheduler),
+except
+.B \-\-countdown
+and
+.B caffeine
+waits, which live in the shutpc process and die with it.
+.SH SEE ALSO
+.BR shutdown (8),
+.BR systemctl (1),
+.BR systemd\-inhibit (1),
+.BR loginctl (1),
+.BR pmset (8),
+.BR caffeinate (1),
+.BR sudo (8)
+and on Windows, the
+.BR shutdown ,
+.BR schtasks
+and
+.BR powercfg
+commands.
+.SH AUTHOR
+Raj Dubey.
+.SH COPYRIGHT
+MIT License. Homepage: https://github.com/authoritydmc/shutpc

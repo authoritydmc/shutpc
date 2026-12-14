@@ -46,14 +46,16 @@
     "shutdown-cli": "./bin/pcnap.js",
     "poweroff-cli": "./bin/pcnap.js"
   },
+  "man": "./man/shutpc.1",
   "files": [
     "bin/",
     "lib/",
+    "man/",
     "README.md",
     "LICENSE"
   ],
   "engines": {
-    "node": ">=18"
+    "node": ">=22"
   },
   "scripts": {
     "test": "node --test",

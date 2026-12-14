@@ -4,6 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
+const fs = require('node:fs');
 const { parseSessionProps, probeCapability, describePrivilege } = require('../lib/capability');
 
 const BIN = path.join(__dirname, '..', 'bin', 'pcnap.js');
@@ -80,8 +81,19 @@ test('completions for every shell', () => {
   assert.equal(run(['completions']).status, 2);
 });
 
+test('man page is bundled and covers the essentials', () => {
+  const man = fs.readFileSync(path.join(__dirname, '..', 'man', 'shutpc.1'), 'utf8');
+  assert.match(man, /^\.TH SHUTPC 1 /m);
+  for (const section of ['NAME', 'SYNOPSIS', 'DESCRIPTION', 'ACTIONS', 'TIME ARGUMENTS', 'OPTIONS', 'EXAMPLES', 'EXIT STATUS', 'PRIVILEGE', 'SEE ALSO']) {
+    assert.ok(man.includes(`.SH ${section}`), `${section} section missing`);
+  }
+  assert.match(man, /caffeine/);
+  assert.match(man, /countdown/);
+  assert.match(man, /doctor/);
+});
+
 test('logind capability parsing and probing (injected spawn)', () => {
-  assert.deepEqual(parseSessionProps('CanPowerOff=yes\nCanReboot=challenge\n'), {
+  assert.deepEqual({ ...parseSessionProps('CanPowerOff=yes\nCanReboot=challenge\n') }, {
     CanPowerOff: 'yes',
     CanReboot: 'challenge',
   });
