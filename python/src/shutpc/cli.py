@@ -374,6 +374,14 @@ def interactive(args) -> str:
 
 
 def main(argv=None) -> int:
+    # Windows consoles may default to cp1252, which cannot encode the
+    # emoji/marker glyphs used in plan output (UnicodeEncodeError crash
+    # caught by the Windows CI job). Force UTF-8 output everywhere.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     argv = list(sys.argv[1:] if argv is None else argv)
     try:
         args = parse_args(argv)
