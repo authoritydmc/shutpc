@@ -4,7 +4,7 @@ All notable changes to shutpc are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.3] - 2026-12-14
 
 ### Added
 
@@ -12,6 +12,11 @@ All notable changes to shutpc are documented here. Format follows
   (`rust/`, crates.io `shutpc`, std-only) — the same CLI as the Node build,
   each with its own test suite and CI workflow. All three ecosystems
   publish as shutpc with zero dependencies.
+
+### Fixed
+
+- Python build crashed on Windows consoles (cp1252 cannot encode the plan
+  glyphs): stdout/stderr are now reconfigured to UTF-8 at startup.
 
 ## [0.3.2] - 2026-12-14
 
