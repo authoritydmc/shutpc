@@ -9,7 +9,7 @@ authors = ["Raj Dubey"]
 repository = "https://github.com/authoritydmc/shutpc"
 homepage = "https://github.com/authoritydmc/shutpc"
 readme = "README.md"
-keywords = ["shutdown", "poweroff", "reboot", "sleep", "hibernate", "suspend", "caffeine", "keep-awake", "cli", "terminal", "cross-platform", "timer", "countdown"]
+keywords = ["shutdown", "poweroff", "cli", "terminal", "cross-platform"]
 categories = ["command-line-utilities"]
 
 [dependencies]
