@@ -59,4 +59,5 @@ jobs:
 
       - name: Summary
         if: steps.check.outputs.published == 'true'
-        run: echo "No publish needed: pcnap@${{ steps.check.outputs.version }} already exists on npm."
+        run: |
+          echo "No publish needed: pcnap@${{ steps.check.outputs.version }} already exists on npm."
