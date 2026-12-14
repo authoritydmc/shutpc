@@ -83,6 +83,25 @@ the placeholder. Don't re-dispatch the Publish workflow for the same
 version before approval — the staged version already occupies that semver.
 After approval, verify with step 4 (it usually takes seconds to a minute).
 
+## Multi-ecosystem releases (npm + PyPI + crates.io)
+
+All three builds share this repo and must move in lockstep versions:
+`package.json` (npm), `python/pyproject.toml` + `python/src/shutpc/__init__.py`
+`__version__` (PyPI), `rust/Cargo.toml` + `rust/src/lib.rs` `VERSION` (crates).
+Bump all of them to the same version before tagging.
+
+- **npm** — automatic via the `Publish` workflow on `v*` tags (step 3 above).
+  First published as 0.1.0, latest 0.3.2 at time of writing.
+- **PyPI** — `shutpc` 0.3.2 first published by token upload (`twine`).
+  `PYPI_API_TOKEN` repo secret is set; future releases run the
+  `Publish Python` workflow (manual dispatch or GitHub Release), which tests
+  and uploads `python/dist/*`. Note: PyPI rejects invalid trove classifiers
+  with a bare 400 — keep classifiers to the valid list.
+- **crates.io** — `shutpc` 0.3.2 first published by `cargo publish`.
+  `CARGO_REGISTRY_TOKEN` repo secret is set; the `Publish Rust` workflow
+  (manual/release) publishes when the secret is present and skips cleanly
+  when it is not. Crates.io limits: max 5 keywords, description required.
+
 ## 4. Verify the published package (clean directory!)
 
 ```sh

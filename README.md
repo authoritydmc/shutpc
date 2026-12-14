@@ -54,6 +54,16 @@ shutpc 90m                # after installing, drop the npx
 > your fingers remember: `shutpc` · `nap` · `napnow` · `pcnap` · `shtudown` · `byeputer` · `shutdown-cli` · `poweroff-cli`
 > (only `npx shutpc` fetches the package in one step).
 
+## 🐍🦀 Also in Python & Rust
+
+Same CLI, your choice of ecosystem — every build is zero-dependency:
+
+```sh
+pipx install shutpc        # Python (stdlib only)
+cargo install shutpc       # Rust (std-only single binary)
+npx shutpc 90m             # Node (above, nothing to install)
+```
+
 ## Why shutpc?
 
 - 🕐 **Type time like you think** — `90m`, `1.5h`, `1h 30m`, `3400s`, `at 23:30` — it converts and shows the real clock time (`in 1h 30m · at 23:30`)
