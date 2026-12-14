@@ -64,6 +64,25 @@ NPM_TOKEN="$(tr -d '[:space:]' < ~/npm.token)" NPM_CONFIG_USERCONFIG=/tmp/npmrc 
 # where /tmp/npmrc contains one line: //registry.npmjs.org/:_authToken=${NPM_TOKEN}
 ```
 
+### Staged publishing — one 2FA approval per release
+
+npm currently stages publishes made with bypass-2FA tokens (and any first
+publish of a new package): the registry shows a public `0.0.0-stage`
+placeholder while the real version waits for a maintainer approval with
+2FA. CI therefore auto-*stages*; going live takes one human approval:
+
+- Web: https://www.npmjs.com/package/shutpc → **Staged Packages** tab →
+  review → **Approve** → enter your 2FA code.
+- CLI (npm ≥ 11.15, interactive terminal): `npx -y npm@latest stage list`
+  then `npx -y npm@latest stage approve <stage-id> --otp <code>`
+  (stage list/approve need your 2FA-enabled session; the CI token alone
+  cannot approve — that is the point of staged publishing).
+
+Until approval, `npm view shutpc@<version>` 404s and `npx shutpc` gets only
+the placeholder. Don't re-dispatch the Publish workflow for the same
+version before approval — the staged version already occupies that semver.
+After approval, verify with step 4 (it usually takes seconds to a minute).
+
 ## 4. Verify the published package (clean directory!)
 
 ```sh

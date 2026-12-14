@@ -198,6 +198,9 @@ shutpc completions powershell   # paste into $PROFILE
   (mode 600, outside the repo). `.gitignore` blocks `*.token`, `.npmrc`,
   `.env*`, keys and `credentials*` so a token can never be committed by
   accident. Releases are published by CI — see [RELEASING.md](RELEASING.md).
+- npm may *stage* a CI publish (public `0.0.0-stage` placeholder, real
+  version pending) until a maintainer approves it with 2FA — a deliberate
+  npm security step, documented in [RELEASING.md](RELEASING.md).
 
 ## Troubleshooting
 

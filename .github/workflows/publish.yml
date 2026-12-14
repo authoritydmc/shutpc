@@ -4,6 +4,8 @@ name: Publish
 # Triggers: a GitHub Release, a v* tag push, or manual dispatch.
 # If the version in package.json is already on npm, the publish step is
 # skipped (green run, no duplicate-version error).
+# Note: npm may stage token publishes (0.0.0-stage placeholder) pending a
+# maintainer 2FA approval — see RELEASING.md "Staged publishing".
 # Token setup: gh secret set NPM_TOKEN (see RELEASING.md).
 
 on:
