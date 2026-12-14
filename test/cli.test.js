@@ -23,7 +23,8 @@ test('--help and --version', () => {
   assert.match(help.stdout, /caffeine/);
   const ver = run(['--version']);
   assert.equal(ver.status, 0);
-  assert.match(ver.stdout, /^shutpc 0\.1\.0/);
+  const { version } = require('../package.json');
+  assert.match(ver.stdout, new RegExp(`^shutpc ${version.replace(/\./g, '\\.')}`));
 });
 
 test('dry-run shutdown --in 90m shows canonical 1h 30m and the OS command', () => {
