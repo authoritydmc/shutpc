@@ -4,6 +4,16 @@ All notable changes to shutpc are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2026-12-14
+
+### Documentation
+
+- README rewritten from an end-user perspective for npmjs.org/GitHub:
+  logo, copy-paste quick-start and examples gallery, install options,
+  countdown/awake sections, plain-English sudo notes, troubleshooting.
+  Maintainer/token/CI details moved out (they live in `RELEASING.md`, which
+  is not published to npm).
+
 ## [0.3.0] - 2026-12-14
 
 ### Added

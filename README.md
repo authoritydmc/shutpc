@@ -1,283 +1,223 @@
-# shutpc
+<p align="center">
+  <img src="https://raw.githubusercontent.com/authoritydmc/shutpc/main/assets/shutpc-logo.svg" width="96" height="96" alt="shutpc logo">
+</p>
 
-[![npm version](https://img.shields.io/npm/v/shutpc.svg)](https://www.npmjs.com/package/shutpc)
-[![CI](https://github.com/authoritydmc/shutpc/actions/workflows/ci.yml/badge.svg)](https://github.com/authoritydmc/shutpc/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+<h1 align="center">shutpc</h1>
 
-**Shut down, reboot, sleep, hibernate — or keep your PC awake — from the terminal, on Linux, macOS and Windows. One friendly command, smart time parsing, live countdowns, zero dependencies.**
+<p align="center">
+  <strong>Shut down, reboot, sleep — or keep your PC awake — on a timer, from your terminal.</strong><br>
+  Linux · macOS · Windows &nbsp;·&nbsp; Human-friendly times &nbsp;·&nbsp; Zero dependencies
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/shutpc"><img src="https://img.shields.io/npm/v/shutpc.svg" alt="npm version"></a>
+  <a href="https://www.npmjs.com/package/shutpc"><img src="https://img.shields.io/npm/dm/shutpc.svg" alt="npm downloads"></a>
+  <a href="https://github.com/authoritydmc/shutpc/actions/workflows/ci.yml"><img src="https://github.com/authoritydmc/shutpc/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
+  <img src="https://img.shields.io/badge/node-%3E%3D22-brightgreen" alt="Node >= 22">
+  <img src="https://img.shields.io/badge/dependencies-zero-brightgreen" alt="Zero dependencies">
+</p>
+
+## ⚡ Copy-paste quick start
 
 ```sh
-npx shutpc 90m        # shutdown in 90 minutes — shutdown is the default
-                      # action and --in is optional, so the time is enough
-# explicit form, identical result:
+# Shut down in 90 minutes — just give a time (shutdown is the default)
+npx shutpc 90m
+
+# Say it explicitly — same result
 npx shutpc shutdown --in 90m
+
+# Reboot tonight at 23:30
+npx shutpc reboot --at 23:30
+
+# Sleep in 30 minutes, with a live countdown
+npx shutpc sleep --in 30m --countdown --format clock
+
+# Keep this PC awake while it downloads (2 hours, then release)
+npx shutpc awake --in 2h
+
+# Changed your mind? Cancel the scheduled shutdown
+npx shutpc abort
+
+# Preview exactly what would run — without running it
+npx shutpc shutdown --in 90m --dry-run
 ```
 
-shutpc converts your time, shows the plan in plain words (`in 1h 30m · at 04:00`
-→ `shutdown -h +90`), tells you exactly which privilege path it will use
-(no sudo on Fedora desktops where logind allows it; sudo where required),
-asks you to confirm, and hands the timer to your operating system.
-
-### Every name works
-
-The published package is **`shutpc`**, but after installing it, *all* of these
-commands run the same tool — pick whichever your fingers remember:
-
-| Command | How to get it |
-|---|---|
-| `shutpc` | `npx shutpc …` or global install |
-| `nap` · `napnow` · `pcnap` · `shtudown` · `byeputer` · `shutdown-cli` · `poweroff-cli` | after `npm install -g shutpc` (all are installed as commands) |
-
-Only `npx shutpc` fetches the package in one step; the other names exist as
-post-install aliases (npm only resolves the actual package name).
-
-## Man page & help
+No install needed for one-offs (`npx`). Handy everywhere:
 
 ```sh
-man shutpc            # after a global install (the package ships man/shutpc.1)
-shutpc --help         # condensed help in the terminal
+npm install -g shutpc     # or: pnpm add -g shutpc · bun add -g shutpc
+shutpc 90m                # after installing, drop the npx
 ```
 
-From a clone (no install): `man -l man/shutpc.1`, or install it yourself:
+> After a global install, these names all run the same tool — use whichever
+> your fingers remember: `shutpc` · `nap` · `napnow` · `pcnap` · `shtudown` · `byeputer` · `shutdown-cli` · `poweroff-cli`
+> (only `npx shutpc` fetches the package in one step).
 
-```sh
-mkdir -p ~/.local/share/man/man1 && cp man/shutpc.1 ~/.local/share/man/man1/
-man shutpc            # macOS: use ~/share/man/man1 or `man -l man/shutpc.1`
-```
+## Why shutpc?
 
-## Install
+- 🕐 **Type time like you think** — `90m`, `1.5h`, `1h 30m`, `3400s`, `at 23:30` — it converts and shows the real clock time (`in 1h 30m · at 23:30`)
+- 🖥️ **One syntax, every OS** — same command on Linux, macOS and Windows; shutpc translates to each system's native tool
+- 🛡️ **Safe by default** — asks before power actions, `--dry-run` previews the exact OS command, and commands never run through a shell
+- 🔑 **No sudo guessing** — on Linux it checks what your session may do (many desktops need no sudo at all); macOS uses sudo; shutpc tells you which, every time
+- ⏳ **Watch it count down** — optional live countdown in your own format
+- 🪶 **Zero dependencies** — just Node ≥ 22 and tools your OS already has
 
-```sh
-npx shutpc shutdown --in 90m        # one-off, nothing installed
-npm install -g shutpc               # or: pnpm add -g shutpc · bun add -g shutpc
-shutpc shutdown --in 90m
-```
+## 🕐 Times, your way
 
-Requires Node.js ≥ 22 (current LTS). No dependencies — shutpc only shells out to the tools
-your OS already ships (`shutdown`, `systemctl`, `pmset`, `caffeinate`, …).
+`shutdown` is the default action and `--in` is optional — a bare time is enough.
 
-Shell completions: `shutpc completions bash|zsh|fish|powershell` (see below).
-
-## The 1.5-hour shutdown
-
-| You type | shutpc shows | Linux runs | macOS runs | Windows runs |
-|---|---|---|---|---|
-| `shutpc 90m` | `in 1h 30m · at 04:00` | `shutdown -h +90` (via sudo or logind — see *Privilege*) | `sudo shutdown -h +90` | `shutdown /s /t 5400` |
-| `shutpc shutdown --in 90m` | same (explicit form) | same | same | same |
-| `npx shutpc off 1h30m` | same | same | same | same |
-| `shutpc in 90m` / `shutpc 90m` | same | same | same | same |
-
-Cancel it any time: `shutpc abort`.
-
-## Smart time input
-
-Type time the way you think; shutpc converts everything to one canonical
-duration **and** the wall-clock time it will fire:
-
-| Input | Means | Canonical display |
+| You type | Meaning | Requires `--in`? |
 |---|---|---|
-| `--in 90m` · `--in 90` · `--in 1.5h` · `--in 1h30m` · `--in "1h 30m"` · `--in "1 hour 30 minutes"` · `--in PT1H30M` · `--in 1:30` | 1.5 hours | `1h 30m` |
-| `--in 3400s` | 56m 40s | `56m 40s` (exact on Windows; Linux/macOS round **up** to whole minutes and say so) |
-| `--in 2d` | 2 days | `2d` |
-| `--at 23:30` · `shutpc at 23:30` | tonight 23:30 (tomorrow if already past) | computed from now |
-| `--at tomorrow 07:00` · `--at 2026-12-25T07:00` | absolute | computed from now |
-| `--delay 5400` | seconds (bare `--delay` numbers are **seconds**; bare `--in` numbers are **minutes**, like `shutdown +90`) | `1h 30m` |
+| `shutpc 90m` · `shutpc in 90m` · `shutpc --in 90m` | in 90 minutes | no |
+| `shutpc 1.5h` · `shutpc 1h30m` · `shutpc "1h 30m"` | in 1.5 hours | no |
+| `shutpc 3400s` | in 56m 40s | no |
+| `shutpc at 23:30` · `shutpc --at 23:30` | tonight at 23:30 | no |
+| `shutpc 2d` | in 2 days | no |
+| `shutpc sleep 30m` | sleep in 30 minutes | no |
+| `shutpc reboot --at tomorrow 07:00` | reboot tomorrow morning | — |
 
-Units: `s sec m min h hr d w`, decimals allowed (`1.5h`). Verbal routes work
-everywhere: `shutpc in 90m`, `shutpc at 23:30`, `shutpc shutdown in 90m`.
-A missing time means **now**.
+Units: `s`, `m`, `h`, `d` (decimals ok: `1.5h`). No time = now.
 
-## Awake mode (caffeine) — keep the PC awake
-
-For long downloads, renders, builds or presentations:
+## ⏳ Countdown, in your format
 
 ```sh
-shutpc awake --in 2h         # stay awake 2 hours (live countdown ticks in a
-                             # terminal; add --countdown to force ticks in scripts)
-shutpc awake                 # stay awake until you press Ctrl-C
-# `caffeine` and `keep-awake` are aliases for `awake`
-```
+# Watch it count down (Ctrl-C cancels, nothing runs)
+shutpc sleep --in 30m --countdown
 
-| OS | How it works |
-|---|---|
-| Linux | `systemd-inhibit --what=idle --mode=block … sleep <secs>` — a logind idle inhibitor, no sudo |
-| macOS | `caffeinate -d -i -t <secs>` |
-| Windows | PowerShell `SetThreadExecutionState` for the duration (your `powercfg` settings are **not** changed) |
-
-Ctrl-C releases early on every OS.
-
-## Countdown + your own format
-
-By default shutpc hands the timer to the OS and exits immediately. Add
-`--countdown` when you want to *watch* it count — shutpc stays open, ticks in
-your format, and runs the action at zero (close the terminal or press Ctrl-C
-to cancel; the action never runs):
-
-```sh
+# Your clock, your format:
 shutpc sleep --in 30m --countdown --format clock
 # ⏳ 00:29:41 left — suspend at 03:00 (Ctrl-C cancels)
+
+shutpc shutdown --in 90m --countdown --format "T-minus %h:%M:%S — fires %t"
 ```
 
-`--format` (aliases `--fmt`, `--countdown-format`) controls every duration shown:
-
-| Format | Output for 5400s left, firing 03:57:09 |
+| `--format` | Shows (for 1h 30m left) |
 |---|---|
 | `human` *(default)* | `1h 30m` |
 | `clock` | `01:30:00` |
 | `seconds` | `5400` |
 | `iso8601` | `PT1H30M` |
-| `verbose` | `1 hour 30 minutes` |
-| `target` | `03:57` |
-| template, e.g. `"T-minus %h:%M:%S — fires %t"` | `T-minus 1:30:00 — fires 03:57` |
+| `target` | `23:30` (when it fires) |
+| `"T-minus %h:%M:%S"` | your own template — `%h %m %s` totals, `%H %M %S` parts, `%t` target time |
 
-Template tokens: `%d %H %M %S` = days/hours/min/sec remaining (components),
-`%h %m %s` = total hours/min/sec, `%T %t %D` = target `HH:MM:SS` / `HH:MM` /
-`YYYY-MM-DD`, `%%` = `%`. Any other text is literal. Unknown `%`-tokens are
-rejected with a helpful error instead of silently misprinting your countdown.
+Without `--countdown`, shutpc hands the timer to your OS and exits immediately.
 
-## Every action, every OS
-
-Actions (with aliases): `shutdown`/`off`/`poweroff`, `reboot`/`restart`,
-`halt`, `suspend`/`sleep`, `hibernate`, `hybrid-sleep`, `logoff`/`logout`,
-`lock`, `awake`/`caffeine`/`keep-awake`, `abort`/`cancel`, `status`. Run `shutpc`
-with no arguments in a terminal for an interactive menu.
-
-| Action | Linux (systemd) | macOS | Windows |
-|---|---|---|---|
-| shutdown | `shutdown -h +90` | `sudo shutdown -h +90` | `shutdown /s /t 5400` |
-| reboot | `shutdown -r +90` | `sudo shutdown -r +90` | `shutdown /r /t 5400` |
-| halt | `shutdown -H +90` | powers off (no separate halt) | powers off (`/s`) |
-| sleep / suspend | `systemctl suspend` · delayed: `systemd-run` timer | `pmset sleepnow` · delayed: `shutdown -s +30` | `SetSuspendState` · delayed: Task Scheduler (`schtasks`) |
-| hibernate | `systemctl hibernate` (needs swap) · delayed via `systemd-run` | same as sleep (`pmset hibernatemode` decides) | `shutdown /h` · delayed: Task Scheduler |
-| hybrid-sleep | `systemctl hybrid-sleep` | same as sleep | `SetSuspendState` (if enabled) · delayed: Task Scheduler |
-| logoff | `loginctl terminate-session $XDG_SESSION_ID` (immediate) | `osascript` log out (immediate) | `shutdown /l` · delayed: Task Scheduler |
-| lock | `loginctl lock-session` | starts screensaver¹ | `LockWorkStation` · delayed: Task Scheduler |
-| awake (caffeine) | `systemd-inhibit --what=idle … sleep <secs>` | `caffeinate -d -i -t <secs>` | PowerShell `SetThreadExecutionState` |
-| abort | `shutdown -c` | `killall shutdown` | `shutdown /a` (+ remove `\PCNap\ShutPC*` tasks) |
-| status | `systemctl list-jobs` | `pmset -g sched` | not queryable — shutpc explains; cancel works |
-
-¹ Locks only if “require password after sleep/screensaver” is enabled — that's
-a macOS setting, not something shutpc changes for you.
-
-Delays the OS cannot schedule natively are handled by shutpc itself
-(Windows: Task Scheduler; Linux/macOS logoff/lock: use `--countdown` or
-`caffeine`-style waiting) — never silently ignored. Every plan prints a
-`Note:` when reality differs from the ideal.
-
-## Privilege (sudo) — checked per machine, per action
-
-shutpc never blindly assumes sudo. On Linux it probes logind first
-(`loginctl show-session … -p CanPowerOff` etc. — read-only) and every plan
-prints a `Privilege:` line:
-
-| Situation | shutpc does |
-|---|---|
-| Linux desktop where logind allows it (`CanPowerOff=yes` — typical Fedora/GNOME/KDE) | runs **without sudo**, directly |
-| Linux where logind wants a password (`=challenge`) | asks in a terminal: **sudo**, or without sudo + answer the system (polkit) prompt. Non-interactive runs use sudo. |
-| Linux where logind denies it (`=na`), SSH/no session, or probe fails | uses **sudo** and says why |
-| macOS | **sudo** always for shutdown-class actions (there is no unprivileged path) |
-| Windows | no elevation concept — runs in your session |
-
-Run `shutpc doctor` to see your machine's actual answers (platform, tools on
-PATH, logind `Can*` values, root/sudo status) before trusting a timer.
-
-## Scripting: `--json`, `doctor`, completions
+## ☕ Awake mode — keep the PC awake
 
 ```sh
-shutpc shutdown --in 90m --dry-run --json
-# {"tool":"shutpc","action":"shutdown","delaySec":5400,"formattedDelay":"1h 30m",
-#  "target":"2026-12-14T05:23:35.000Z","command":"shutdown -h +90","argv":[...],...}
-
-shutpc doctor            # human-readable machine diagnosis (exit 1 if tools missing)
-shutpc doctor --json     # same, machine-readable
-
-shutpc completions bash > ~/.local/share/bash-completion/completions/shutpc   # or source it
-shutpc completions zsh  > "${fpath[1]}/_shutpc"
-shutpc completions fish > ~/.config/fish/completions/shutpc.fish
-shutpc completions powershell   # paste into $PROFILE
+shutpc awake --in 2h     # stay awake 2 hours, countdown ticking, then release
+shutpc awake             # stay awake until Ctrl-C
 ```
 
-## Safety
+Works on every OS (logind inhibitor on Linux, `caffeinate` on macOS,
+`SetThreadExecutionState` on Windows) and never changes your power settings.
+`caffeine` is an alias: `shutpc caffeine --in 2h` works too.
 
-- **Confirmation by default** — power actions ask `[y/N]` and refuse to run
-  unattended without `--yes` in a non-terminal.
-- **`--dry-run` first** — `shutpc shutdown --in 90m --dry-run` prints the exact
-  command and runs nothing. Try this before trusting any timer.
-- **No shell, ever** — commands are spawned as argument arrays, so messages
-  like `-m "rm -rf …"` can't inject into a shell.
-- **Message**: `-m "Bedtime in 90m"` is broadcast by `shutdown` on Linux and
-  passed as `/c` on Windows (macOS has no message argument — shutpc says so).
-- **`--force`/`-f`**: forces apps closed on Windows (`/f`); ignored with a
-  note elsewhere (there is no safe Linux/macOS equivalent to pass blindly).
+## 🖥️ Every action, every OS
 
-## Security & secrets
+Actions: `shutdown`, `reboot`, `halt`, `sleep`, `hibernate`, `hybrid-sleep`,
+`logoff`, `lock`, `awake`, plus `abort` (cancel) and `status`.
+Run `shutpc` with no arguments in a terminal for a friendly menu.
 
-- shutpc itself needs no credentials and stores nothing.
-- The npm publish token lives **only** in GitHub Actions secrets
-  (`NPM_TOKEN`, encrypted) and, on the maintainer's machine, in `~/npm.token`
-  (mode 600, outside the repo). `.gitignore` blocks `*.token`, `.npmrc`,
-  `.env*`, keys and `credentials*` so a token can never be committed by
-  accident. Releases are published by CI — see [RELEASING.md](RELEASING.md).
-- npm may *stage* a CI publish (public `0.0.0-stage` placeholder, real
-  version pending) until a maintainer approves it with 2FA — a deliberate
-  npm security step, documented in [RELEASING.md](RELEASING.md).
+| Action | Linux | macOS | Windows |
+|---|---|---|---|
+| shutdown | schedules via `shutdown -h` | `shutdown -h` | exact-second countdown |
+| reboot | `shutdown -r` | `shutdown -r` | exact-second countdown |
+| sleep | delayed via systemd timer | delayed sleep | delayed via Task Scheduler |
+| hibernate | via systemd (needs swap) | = sleep | via Task Scheduler (enable: `powercfg /hibernate on`) |
+| logoff / lock | your session | immediate / screensaver¹ | delayed via Task Scheduler |
+| awake | idle inhibitor | `caffeinate` | keep-awake API |
+| cancel | **`shutpc abort`** on every OS | | |
 
-## Troubleshooting
+¹ macOS lock needs “require password after sleep/screensaver” enabled in system settings.
 
-- **`loginctl … does not belong to any known session`** — you're in plain
-  SSH/tmux without a logind session. shutpc falls back to sudo automatically;
-  graphical logoff needs a real desktop session (`$XDG_SESSION_ID`).
-- **`sudo: shutdown: command not found`** (some distros) — `sudo` uses a
-  secure PATH without `/usr/sbin`. shutpc still prints the exact command;
-  run it with `sudo /usr/sbin/shutdown …` or fix sudoers' secure_path.
-- **Windows hibernate does nothing** — enable it: `powercfg /hibernate on`
-  (admin), then `shutpc hibernate`.
-- **macOS `lock` only shows the screensaver** — enable “Require password
-  immediately after sleep or screen saver begins” in macOS settings.
-- **Windows scheduled sleep didn't fire** — check Task Scheduler for the
-  `\PCNap\ShutPC*` tasks; group policy can block `schtasks`, in which case
-  use `--countdown` (shutpc waits in-process, then sleeps).
+## 🔑 Sudo, handled
 
-## Programmatic use
+Every plan prints a `Privilege:` line so there are no surprises:
+
+- **Linux desktop (e.g. Fedora/GNOME/KDE):** if your session may shut down without sudo, shutpc just does it — no password prompt from shutpc
+- **Linux asking for a password:** shutpc offers sudo *or* the system password prompt
+- **macOS:** sudo (macOS requires it)
+- **Windows:** nothing extra
+
+Not sure what your machine allows? `shutpc doctor` shows it:
+
+```sh
+shutpc doctor
+```
+
+## 📋 More copy-paste examples
+
+```sh
+# 🌙 Before bed / movie night
+shutpc 2h                                   # goodbye in 2 hours
+shutpc shutdown --in 90m -m "Good night!"   # with an on-screen message
+
+# ⬇️ While it downloads / renders / builds
+shutpc awake --in 3h                        # don't let it sleep mid-flight
+
+# 🌅 Morning maintenance reboot
+shutpc reboot --at 07:00
+
+# 🧪 Try before you trust
+shutpc reboot --at 07:00 --dry-run          # shows the exact OS command
+shutpc shutdown --in 1h --dry-run --json    # same plan, machine-readable
+
+# 🤖 In a script (no prompts)
+shutpc shutdown --in 2h --yes -m "Done for today"
+shutpc abort --yes
+```
+
+## 🐚 Shell shortcuts & scripting
+
+```sh
+# Tab-completion for shutpc and all its aliases
+shutpc completions bash     > ~/.local/share/bash-completion/completions/shutpc
+shutpc completions zsh      > "${fpath[1]}/_shutpc"
+shutpc completions fish     > ~/.config/fish/completions/shutpc.fish
+shutpc completions powershell >> $PROFILE
+
+# Machine-readable diagnosis
+shutpc doctor --json
+
+# Just the plan as JSON (great in scripts)
+shutpc shutdown --in 90m --dry-run --json
+```
+
+Programmatic use:
 
 ```js
-const { schedule, diagnose } = require('shutpc');
-
-await schedule('shutdown', { in: '90m', dryRun: true });   // preview
-await schedule('shutdown', { in: '90m' });                  // native OS timer
-await schedule('awake', { in: '2h', countdown: true,
-  onTick: (s, text) => process.stdout.write(`\r${text}`) }); // keep awake 2h, ticking
-await schedule('sleep', { in: '30m', countdown: true, format: 'clock',
-                           onTick: (s, text) => process.stdout.write(`\r${text}`) });
+const { schedule } = require('shutpc');
+await schedule('shutdown', { in: '90m' });
+await schedule('awake', { in: '2h', countdown: true, format: 'clock' });
 await schedule('abort');
-console.log(diagnose());                                    // tools + capabilities
 ```
 
-## Development
+## 🛡️ Safety
+
+- Power actions **ask first** (`[y/N]`) and refuse to run unattended without `--yes`
+- `--dry-run` runs nothing — always safe to try
+- Commands run directly (never through a shell), so messages can't inject commands
+- Ctrl-C during any countdown cancels cleanly, and `shutpc abort` cancels OS-scheduled actions
+
+## ❓ Troubleshooting
+
+- **“does not belong to any known session” (Linux)** — you're in plain SSH/tmux without a desktop session; shutpc falls back to sudo automatically
+- **`sudo: shutdown: command not found`** — some distros keep `shutdown` in `/usr/sbin`, outside sudo's PATH; run `sudo /usr/sbin/shutdown …` (shutpc's `--dry-run` shows the exact command)
+- **Hibernate does nothing (Windows)** — enable it once in an admin terminal: `powercfg /hibernate on`
+- **macOS `lock` only shows the screensaver** — enable “Require password immediately after sleep or screen saver begins” in macOS settings
+
+## 📖 Help & man page
 
 ```sh
-git clone https://github.com/authoritydmc/shutpc.git
-cd shutpc
-npm test                                   # node:test, zero install
-node bin/pcnap.js shutdown --in 90m --dry-run
-node bin/pcnap.js doctor
+shutpc --help     # condensed help
+man shutpc        # full man page (ships with a global install)
 ```
 
-Tests cover time parsing (`90m` = `1.5h` = `1h 30m` = `PT1H30M` = 5400s),
-every platform's command table, formats, the countdown engine (fake clock),
-logind capability probing (injected spawn), and CLI routing — all without
-ever powering anything off (dry-run + injected platforms). CI runs the suite
-on Linux, macOS and Windows, plus dry-run smoke tests including `doctor`.
+From a clone: `man -l man/shutpc.1`.
 
-Contributions welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
-Release steps (for maintainers): [RELEASING.md](RELEASING.md).
+---
 
-## Roadmap
-
-- Richer Linux `status` (parse the scheduled shutdown time from systemd)
-- DE-aware Linux logoff fallbacks
-- Optional daily/repeating schedules
-
-## License
-
-MIT — see [LICENSE](LICENSE).
+Made with Node — no dependencies, MIT licensed.
+Found a bug or an OS quirk? [Open an issue](https://github.com/authoritydmc/shutpc/issues).
