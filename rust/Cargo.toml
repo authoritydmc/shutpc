@@ -1,0 +1,15 @@
+[package]
+name = "shutpc"
+version = "0.3.2"
+edition = "2021"
+rust-version = "1.75"
+description = "Schedule shutdown, reboot, sleep, hibernate or keep-awake (caffeine mode) from the terminal — Linux, macOS and Windows. One command: shutpc 90m"
+license = "MIT"
+authors = ["Raj Dubey"]
+repository = "https://github.com/authoritydmc/shutpc"
+homepage = "https://github.com/authoritydmc/shutpc"
+readme = "README.md"
+keywords = ["shutdown", "poweroff", "reboot", "sleep", "hibernate", "suspend", "caffeine", "keep-awake", "cli", "terminal", "cross-platform", "timer", "countdown"]
+categories = ["command-line-utilities"]
+
+[dependencies]

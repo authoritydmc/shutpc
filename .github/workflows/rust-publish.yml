@@ -1,0 +1,54 @@
+name: Publish Rust
+
+# Publishes the Rust port (rust/) to crates.io with `cargo publish`.
+# Requires the CARGO_REGISTRY_TOKEN repository secret — see RELEASING.md
+# "Rust (crates.io)". Until that secret is set this workflow completes
+# green WITHOUT publishing (guard step below), so it is safe to trigger.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: crates-publish
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check crates.io token + whether already published
+        id: check
+        shell: bash
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "CARGO_REGISTRY_TOKEN secret is not set — skipping publish (see RELEASING.md)."
+            exit 0
+          fi
+          VERSION=$(grep -m1 '^version' rust/Cargo.toml | cut -d'"' -f2)
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' -H 'User-Agent: shutpc-ci' "https://crates.io/api/v1/crates/shutpc/$VERSION")
+          if [ "$CODE" = "200" ]; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "shutpc@$VERSION already on crates.io — skipping."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: cargo publish
+        if: steps.check.outputs.configured == 'true' && steps.check.outputs.published == 'false'
+        working-directory: rust
+        run: cargo publish --locked
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}

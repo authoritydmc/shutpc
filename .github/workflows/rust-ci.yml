@@ -1,0 +1,34 @@
+name: Rust CI
+
+on:
+  push:
+    branches: [main]
+    paths: ['rust/**', '.github/workflows/rust-ci.yml', '.github/dependabot.yml']
+  pull_request:
+    paths: ['rust/**', '.github/workflows/rust-ci.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # GitHub-hosted runners ship a stable Rust toolchain (cargo/rustc).
+      - name: cargo test (std-only, zero crates)
+        working-directory: rust
+        run: cargo test --locked
+      - name: Smoke (dry-run)
+        working-directory: rust
+        shell: bash
+        run: |
+          cargo run --quiet -- 90m --dry-run --no-sudo
+          cargo run --quiet -- awake --in 2h --dry-run
+          cargo run --quiet -- doctor --json > /dev/null
