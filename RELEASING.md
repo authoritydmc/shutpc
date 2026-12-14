@@ -83,6 +83,27 @@ the placeholder. Don't re-dispatch the Publish workflow for the same
 version before approval — the staged version already occupies that semver.
 After approval, verify with step 4 (it usually takes seconds to a minute).
 
+## One repo, one name — structure decision
+
+**Decision (2026-12-14): keep a single monorepo (`authoritydmc/shutpc`) and a
+single package name (`shutpc`) on npm, PyPI and crates.io.** Revisit only if
+per-language contributor bases or release cadences actually diverge.
+
+- Fixes land in all three implementations atomically (e.g. the Windows awake
+  bug had to be fixed in JS, Python and Rust in the same pass — separate
+  repos risk one port silently lagging).
+- One name everywhere (`npx shutpc`, `pipx install shutpc`,
+  `cargo install shutpc`) is easier to remember and document than a
+  different name per registry.
+- `pcnap` etc. are unavailable *as npm package names* (npm rejected `pcnap`
+  as too similar to `p-map`) but they ship as **command aliases in every
+  build** (`pcnap`, `napnow`, `shtudown`, `byeputer`, `shutdown-cli`,
+  `poweroff-cli`, `nap`), so users can type whichever name they prefer
+  after installing once. `pcnap` is currently free on PyPI/crates.io;
+  renaming the published PyPI/crates packages now would orphan the existing
+  `shutpc` releases there for marginal gain.
+- The man page, logo, README and release ritual stay in one place.
+
 ## Multi-ecosystem releases (npm + PyPI + crates.io)
 
 All three builds share this repo and must move in lockstep versions:

@@ -11,5 +11,6 @@ homepage = "https://github.com/authoritydmc/shutpc"
 readme = "README.md"
 keywords = ["shutdown", "poweroff", "cli", "terminal", "cross-platform"]
 categories = ["command-line-utilities"]
+default-run = "shutpc"
 
 [dependencies]

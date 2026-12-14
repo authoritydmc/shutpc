@@ -29,6 +29,6 @@ jobs:
         working-directory: rust
         shell: bash
         run: |
-          cargo run --quiet -- 90m --dry-run --no-sudo
-          cargo run --quiet -- awake --in 2h --dry-run
-          cargo run --quiet -- doctor --json > /dev/null
+          cargo run --quiet --bin shutpc -- 90m --dry-run --no-sudo
+          cargo run --quiet --bin shutpc -- awake --in 2h --dry-run
+          cargo run --quiet --bin shutpc -- doctor --json > /dev/null

@@ -24,8 +24,12 @@ TARGET = datetime(2026, 12, 14, 3, 57, 9)
 def run_cli(*args):
     env = dict(os.environ)
     env["PYTHONPATH"] = str(SRC) + os.pathsep + env.get("PYTHONPATH", "")
+    # encoding: the CLI reconfigures its stdout to UTF-8 (Windows cp1252
+    # consoles cannot encode the plan glyphs); decode accordingly here or
+    # the harness itself crashes/mojibakes on Windows (caught by CI).
     return subprocess.run([sys.executable, "-m", "shutpc", *args],
-                          capture_output=True, text=True, input="", env=env, timeout=60)
+                          capture_output=True, text=True, encoding="utf-8", errors="replace",
+                          input="", env=env, timeout=60)
 
 
 class TestTimes(unittest.TestCase):
