@@ -109,7 +109,9 @@ per-language contributor bases or release cadences actually diverge.
 All three builds share this repo and must move in lockstep versions:
 `package.json` (npm), `python/pyproject.toml` + `python/src/shutpc/__init__.py`
 `__version__` (PyPI), `rust/Cargo.toml` + `rust/src/lib.rs` `VERSION` (crates).
-Bump all of them to the same version before tagging.
+Bump all of them to the same version before tagging. Also bump the Homebrew
+tap formula (`authoritydmc/homebrew-shutpc` `Formula/shutpc.rb` and
+`packaging/homebrew/shutpc.rb` here) `url`/`sha256` to the new tag.
 
 - **npm** — automatic via the `Publish` workflow on `v*` tags (step 3 above).
   First published as 0.1.0, latest 0.3.2 at time of writing.
