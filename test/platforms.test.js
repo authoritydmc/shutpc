@@ -74,6 +74,11 @@ test('awake (caffeine) mode per OS — awake is canonical, caffeine is an alias'
   assert.equal(win[0], 'powershell.exe');
   assert.match(win.at(-1), /SetThreadExecutionState/);
   assert.match(win.at(-1), /Start-Sleep -Seconds 7200/);
+  // Regression: hex 0x80000000 parses as signed Int32 in PowerShell and
+  // throws on UInt32 conversion; decimal [uint32] casts are required.
+  assert.match(win.at(-1), /\[uint32\]2147483651/);
+  assert.match(win.at(-1), /\[uint32\]2147483648/);
+  assert.doesNotMatch(win.at(-1), /0x80000000/);
   assert.equal(buildPlan('keep-awake', { platform: 'linux', delaySec: 60, ...root }).action, 'awake');
   assert.equal(buildPlan('caffeine', { platform: 'linux', delaySec: 60, ...root }).action, 'awake');
   assert.equal(buildPlan('awake', { platform: 'linux', delaySec: 60, ...root }).action, 'awake');

@@ -4,6 +4,17 @@ All notable changes to shutpc are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.2] - 2026-12-14
+
+### Fixed
+
+- Windows `awake` (caffeine) mode never actually ran: PowerShell parses
+  `0x80000000` as signed Int32 `-2147483648`, which fails conversion to
+  the `UInt32` parameter of `SetThreadExecutionState`. The script now
+  uses decimal `[uint32]` casts (2147483651 / 2147483648). Caught by the
+  Windows CI job executing a real 1-second awake hold — dry-runs and
+  unit-shape assertions could not see it.
+
 ## [0.3.1] - 2026-12-14
 
 ### Documentation
