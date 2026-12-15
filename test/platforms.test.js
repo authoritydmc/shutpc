@@ -21,6 +21,9 @@ test('Linux (systemd) commands', () => {
     ['loginctl', 'terminate-session', '3']
   );
   assert.throws(() => buildPlan('logoff', { platform: 'linux', env: {}, ...root }), /XDG_SESSION_ID/);
+  // Regression (0.3.3): `systemctl list-jobs` never shows a `shutdown +N`
+  // schedule — status must ask logind via `shutdown --show`.
+  assert.deepEqual(buildPlan('status', { platform: 'linux', ...root }).argv, ['shutdown', '--show']);
 });
 
 test('macOS commands', () => {
@@ -98,6 +101,8 @@ test('aliases normalize via the router', () => {
   assert.equal(buildPlan('poweroff', { platform: 'linux', ...root }).action, 'shutdown');
   assert.equal(buildPlan('restart', { platform: 'linux', ...root }).action, 'reboot');
   assert.equal(buildPlan('cancel', { platform: 'linux', ...root }).action, 'abort');
+  assert.equal(buildPlan('timer', { platform: 'linux', ...root }).action, 'status');
+  assert.equal(buildPlan('timers', { platform: 'linux', ...root }).action, 'status');
   assert.throws(() => buildPlan('explode', { platform: 'linux' }), /Unknown action/);
   assert.throws(() => buildPlan('shutdown', { platform: 'aix' }), /Unsupported platform/);
 });

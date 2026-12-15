@@ -1,6 +1,6 @@
 //! shutpc — schedule shutdown/sleep/caffeine from the terminal (Rust port, std-only).
 
-pub const VERSION: &str = "0.3.3";
+pub const VERSION: &str = "0.3.4";
 
 pub mod actions;
 pub mod capability;
@@ -9,4 +9,6 @@ pub mod completions;
 pub mod doctor;
 pub mod formats;
 pub mod platforms;
+pub mod status;
 pub mod times;
+pub mod update_check;

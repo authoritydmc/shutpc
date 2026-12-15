@@ -210,9 +210,9 @@ fn linux(action: &str, o: &BuildOpts) -> Result<Built, String> {
         ),
         "abort" => (v(&["shutdown", "-c"]), true, String::new()),
         "status" => (
-            v(&["systemctl", "list-jobs", "--no-pager"]),
+            v(&["shutdown", "--show"]),
             false,
-            "A scheduled shutdown shows as a \"shutdown\" job here. Delayed sleep/hibernate from systemd-run shows in `systemctl list-timers`.".into(),
+            "Asks logind for a scheduled shutdown/reboot/halt (systemd >= 250; shutpc falls back to busctl). `systemctl list-jobs` does not show it. Delayed sleep/hibernate from systemd-run shows in `systemctl list-timers`.".into(),
         ),
         _ => return Err(format!("Unsupported action \"{action}\" on Linux")),
     })

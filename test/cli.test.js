@@ -59,6 +59,14 @@ test('countdown dry-run with a user format shows the rendered countdown', () => 
   assert.match(r.stdout, /First tick would show: 00:30:00/);
 });
 
+test('countdown is tri-state: auto by default, --no-countdown/--detach opt out', () => {
+  const { parseArgs } = require('../bin/pcnap');
+  assert.equal(parseArgs([]).countdown, undefined);
+  assert.equal(parseArgs(['--countdown']).countdown, true);
+  assert.equal(parseArgs(['--no-countdown']).countdown, false);
+  assert.equal(parseArgs(['--detach']).countdown, false);
+});
+
 test('custom template format is applied to the plan', () => {
   const r = run(['shutdown', '--in', '1.5h', '--dry-run', '--no-sudo', '--format', 'T-minus %h:%M:%S fires %t']);
   assert.equal(r.status, 0, r.stderr);
@@ -72,10 +80,24 @@ test('abort and status dry-runs', () => {
   assert.ok(abort.stdout.includes(frag), abort.stdout);
   const status = run(['status', '--dry-run', '--no-sudo']);
   assert.equal(status.status, 0, status.stderr);
+  // "timer" is an alias for status (regression: `napnow timer` used to error).
+  const timer = run(['timer', '--dry-run', '--no-sudo']);
+  assert.equal(timer.status, 0, timer.stderr);
+  assert.match(timer.stdout, /▶ status/);
+  const check = run(['check', '--dry-run', '--no-sudo']);
+  assert.equal(check.status, 0, check.stderr);
+  assert.match(check.stdout, /▶ status/);
+  // `timer <time>` sets a shutdown timer instead of showing status.
+  const timerSet = run(['timer', '90m', '--dry-run', '--no-sudo']);
+  assert.equal(timerSet.status, 0, timerSet.stderr);
+  assert.match(timerSet.stdout, /🛑 shutdown — in 1h 30m/);
 });
 
 test('usage errors exit 2', () => {
-  assert.equal(run([]).status, 2);
+  // Bare invocation errors only when no timer is active; with an active
+  // timer it defaults to printing status (0.3.4 behaviour).
+  const { getStatus, hasActiveTimer } = require('../lib/status');
+  assert.equal(run([]).status, hasActiveTimer(getStatus()) ? 0 : 2);
   assert.equal(run(['explode']).status, 2);
   assert.equal(run(['shutdown', '--in', '90m', '--at', '23:30']).status, 2);
   assert.equal(run(['shutdown', '--in', '90m', '--dry-run', '--format', '%Q']).status, 2);

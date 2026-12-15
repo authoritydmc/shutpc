@@ -26,10 +26,10 @@ pub fn normalize_action(input: &str) -> Result<&'static str, String> {
         "lock" => "lock",
         "awake" | "caffeine" | "keep-awake" | "keepawake" | "stay-awake" => "awake",
         "abort" | "cancel" | "stop" => "abort",
-        "status" => "status",
+        "status" | "timer" | "timers" | "check" => "status",
         _ => {
             return Err(format!(
-                "Unknown action \"{}\". Use one of: {} (aliases: off, poweroff, restart, sleep, caffeine, logout, cancel)",
+                "Unknown action \"{}\". Use one of: {} (aliases: off, poweroff, restart, sleep, caffeine, logout, cancel, timer)",
                 input,
                 CANONICAL_ACTIONS.join(", ")
             ))
@@ -46,6 +46,9 @@ mod tests {
         assert_eq!(normalize_action("off").unwrap(), "shutdown");
         assert_eq!(normalize_action("PowerOff").unwrap(), "shutdown");
         assert_eq!(normalize_action("caffeine").unwrap(), "awake");
+        assert_eq!(normalize_action("timer").unwrap(), "status");
+        assert_eq!(normalize_action("timers").unwrap(), "status");
+        assert_eq!(normalize_action("check").unwrap(), "status");
         assert_eq!(normalize_action("keep-awake").unwrap(), "awake");
         assert_eq!(normalize_action("restart").unwrap(), "reboot");
         assert!(normalize_action("explode").is_err());

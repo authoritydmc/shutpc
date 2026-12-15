@@ -58,8 +58,8 @@ def _linux(action, delay_sec=0, message="", env=None, **_kw):
     if action == "abort":
         return {"argv": ["shutdown", "-c"], "sudo": True, "note": ""}
     if action == "status":
-        return {"argv": ["systemctl", "list-jobs", "--no-pager"], "sudo": False,
-                "note": 'A scheduled shutdown shows as a "shutdown" job here. Delayed sleep/hibernate from systemd-run shows in `systemctl list-timers`.'}
+        return {"argv": ["shutdown", "--show"], "sudo": False,
+                "note": "Asks logind for a scheduled shutdown/reboot/halt (systemd >= 250; shutpc falls back to busctl). `systemctl list-jobs` does not show it. Delayed sleep/hibernate from systemd-run shows in `systemctl list-timers`."}
     raise ValueError(f'Unsupported action "{action}" on Linux')
 
 

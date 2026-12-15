@@ -74,6 +74,18 @@ fn timed_awake_releases() {
 }
 
 #[test]
+fn timer_alias_shows_status_and_sets_timer() {
+    for name in ["timer", "check"] {
+        let (code, out, err) = run(&[name, "--dry-run", "--no-sudo"]);
+        assert_eq!(code, 0, "{name}: {out} {err}");
+        assert!(out.contains("▶ status"), "{name}: {out}");
+    }
+    let (code, out, err) = run(&["timer", "90m", "--dry-run", "--no-sudo"]);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("shutdown — in 1h 30m"), "{out}");
+}
+
+#[test]
 fn doctor_completions_and_errors() {
     let (code, out, _) = run(&["doctor", "--json"]);
     assert!(code == 0 || code == 1);
@@ -90,7 +102,10 @@ fn doctor_completions_and_errors() {
         assert!(out.contains(marker), "{shell} marker missing");
     }
     assert_eq!(run(&["completions", "tcsh"]).0, 2);
-    assert_eq!(run(&[]).0, 2);
+    // Bare invocation: 2 (no action) normally, 0 (status) when a timer is
+    // already active on this machine — 0.3.4 default behaviour.
+    let bare = run(&[]).0;
+    assert!(bare == 0 || bare == 2, "bare exit {bare}");
     assert_eq!(run(&["explode"]).0, 2);
     let (code, _, err) = run(&["shutdown", "--in", "90m", "--no-sudo"]);
     assert_eq!(code, 2);

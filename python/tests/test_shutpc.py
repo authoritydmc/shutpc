@@ -16,6 +16,8 @@ from shutpc.formats import resolve_format, format_countdown  # noqa: E402
 from shutpc.platforms import build_plan  # noqa: E402
 from shutpc.capability import parse_session_props, probe_capability, describe_privilege  # noqa: E402
 from shutpc.countdown import run_countdown, CountdownCancelled  # noqa: E402
+from shutpc.status import get_status, parse_scheduled_property, has_active_timer  # noqa: E402
+from shutpc.update import check_for_update, version_is_newer  # noqa: E402
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 TARGET = datetime(2026, 12, 14, 3, 57, 9)
@@ -83,6 +85,11 @@ class TestPlatforms(unittest.TestCase):
                          ["systemd-run", "--on-active=1800s", "systemctl", "suspend"])
         self.assertEqual(build_plan("awake", platform="linux", delay_sec=7200, **root)["argv"][-1], "7200")
         self.assertEqual(build_plan("caffeine", platform="linux", delay_sec=60, **root)["action"], "awake")
+        # Regression (0.3.3): list-jobs never shows a `shutdown +N` schedule.
+        self.assertEqual(build_plan("status", platform="linux", **root)["argv"], ["shutdown", "--show"])
+        self.assertEqual(build_plan("timer", platform="linux", **root)["action"], "status")
+        self.assertEqual(build_plan("timers", platform="linux", **root)["action"], "status")
+        self.assertEqual(build_plan("check", platform="linux", **root)["action"], "status")
 
     def test_macos(self):
         self.assertEqual(build_plan("shutdown", platform="darwin", delay_sec=5400, is_root=True)["argv"],
@@ -118,6 +125,87 @@ class TestCapability(unittest.TestCase):
         self.assertIn("logind allows", describe_privilege(
             {"platform": "linux", "needs_sudo": True, "used_sudo": False},
             {"level": "yes", "property": "CanPowerOff"}))
+
+
+class TestStatus(unittest.TestCase):
+    def test_parse_scheduled_property(self):
+        self.assertEqual(parse_scheduled_property('(st) "poweroff" 1797368907043608'),
+                         {"kind": "poweroff", "epochUsec": 1797368907043608})
+        self.assertEqual(parse_scheduled_property('(st) "" 0'), {"kind": "", "epochUsec": 0})
+        self.assertIsNone(parse_scheduled_property("garbage"))
+
+    def _fake(self, handlers):
+        def run(argv):
+            key = " ".join(argv)
+            for prefix, result in handlers.items():
+                if key.startswith(prefix):
+                    return SimpleNamespace(returncode=result[0], stdout=result[1], stderr=result[2])
+            return SimpleNamespace(returncode=1, stdout="", stderr="not found")
+        return run
+
+    def test_linux_status_sees_scheduled_shutdown(self):
+        now = 1797366207.0  # 45m before the busctl epoch below
+        info = get_status(platform="linux", now_epoch=now, runner=self._fake({
+            "shutdown --show": (0, "Shutdown scheduled for Wed 2026-12-16 02:38:27 IST, use 'shutdown -c' to cancel.\n", ""),
+            "busctl": (0, '(st) "poweroff" 1797368907000000\n', ""),
+            "systemctl": (0, "", ""),
+        }))
+        self.assertTrue(info["available"])
+        self.assertEqual(info["scheduled"]["action"], "shutdown")
+        self.assertEqual(info["scheduled"]["inSec"], 2700)
+        self.assertTrue(has_active_timer(info))
+        self.assertIn("shutdown scheduled for", info["lines"][0])
+
+    def test_linux_status_none_scheduled(self):
+        info = get_status(platform="linux", now_epoch=1797366207.0, runner=self._fake({
+            "shutdown --show": (1, "", "No scheduled shutdown.\n"),
+            "busctl": (0, '(st) "" 0\n', ""),
+            "systemctl": (0, "", ""),
+        }))
+        self.assertTrue(info["available"])
+        self.assertIsNone(info["scheduled"])
+        self.assertFalse(has_active_timer(info))
+
+
+class TestUpdateCheck(unittest.TestCase):
+    def test_version_compare(self):
+        self.assertTrue(version_is_newer("0.3.5", "0.3.4"))
+        self.assertTrue(version_is_newer("1.0.0", "0.9.9"))
+        self.assertFalse(version_is_newer("0.3.4", "0.3.4"))
+        self.assertFalse(version_is_newer("0.3.3", "0.3.4"))
+
+    def test_counts_runs_and_fetches_on_tenth(self):
+        import json
+        import tempfile
+        from pathlib import Path as _P
+        calls = []
+
+        def opener(url):
+            calls.append(url)
+            return json.dumps({"info": {"version": "9.9.9"}})
+
+        with tempfile.TemporaryDirectory() as td:
+            state = _P(td) / "state.json"
+            now = 1_700_000_000
+            for _ in range(9):
+                self.assertIsNone(check_for_update("0.3.4", opener=opener, env={},
+                                                   now_epoch=now, state_file=state))
+            self.assertEqual(calls, [])
+            notice = check_for_update("0.3.4", opener=opener, env={}, now_epoch=now, state_file=state)
+            self.assertEqual(len(calls), 1)
+            self.assertIn("9.9.9 is available", notice)
+            self.assertIn("pipx upgrade shutpc", notice)
+
+    def test_env_opt_out(self):
+        import tempfile
+        from pathlib import Path as _P
+        with tempfile.TemporaryDirectory() as td:
+            state = _P(td) / "state.json"
+            notice = check_for_update("0.3.4", env={"SHUTPC_NO_UPDATE_CHECK": "1"},
+                                      state_file=state,
+                                      opener=lambda url: (_ for _ in ()).throw(AssertionError("must not fetch")))
+            self.assertIsNone(notice)
+            self.assertFalse(state.exists())
 
 
 class TestCountdownEngine(unittest.TestCase):
@@ -195,8 +283,19 @@ class TestCli(unittest.TestCase):
             self.assertIn(marker, r.stdout)
         self.assertEqual(run_cli("completions", "tcsh").returncode, 2)
 
+    def test_timer_alias_set_and_show(self):
+        for name in ("timer", "check"):
+            r = run_cli(name, "--dry-run", "--no-sudo")
+            self.assertEqual(r.returncode, 0, f"{name}: {r.stdout} {r.stderr}")
+            self.assertIn("▶ status", r.stdout)
+        r = run_cli("timer", "90m", "--dry-run", "--no-sudo")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("shutdown — in 1h 30m", r.stdout)
+
     def test_usage_errors_and_refusal(self):
-        self.assertEqual(run_cli().returncode, 2)
+        # Bare invocation errors only when no timer is active; with an
+        # active timer it defaults to printing status (0.3.4 behaviour).
+        self.assertEqual(run_cli().returncode, 0 if has_active_timer(get_status()) else 2)
         self.assertEqual(run_cli("explode").returncode, 2)
         refused = run_cli("shutdown", "--in", "90m", "--no-sudo")
         self.assertEqual(refused.returncode, 2)

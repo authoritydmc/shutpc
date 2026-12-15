@@ -64,13 +64,33 @@ cargo install shutpc       # Rust (std-only single binary)
 npx shutpc 90m             # Node (above, nothing to install)
 ```
 
+## 🔄 Updating
+
+shutpc checks for a newer release every 10 runs (cached, at most once every
+12 hours, terminal only) and prints a one-line hint with the right update
+command for how you installed it. Silence it forever with
+`--no-update-check` or `SHUTPC_NO_UPDATE_CHECK=1`.
+
+| You installed with | Update command |
+|---|---|
+| npm (`npm install -g shutpc`) | `npm install -g shutpc@latest` (or just `npx shutpc@latest`) |
+| pipx | `pipx upgrade shutpc` |
+| pip | `pip install -U shutpc` |
+| uv tool | `uv tool upgrade shutpc` |
+| cargo | `cargo install shutpc --force` |
+| Homebrew | `brew upgrade shutpc` |
+| from source (git clone) | `git pull`, then reinstall (`npm ci` · `pipx install --force ./python` · `cargo install --path rust --force`) |
+
+After `cargo install`, open a new shell (or run `rehash` in zsh) so the new
+binary is picked up.
+
 ## Why shutpc?
 
 - 🕐 **Type time like you think** — `90m`, `1.5h`, `1h 30m`, `3400s`, `at 23:30` — it converts and shows the real clock time (`in 1h 30m · at 23:30`)
 - 🖥️ **One syntax, every OS** — same command on Linux, macOS and Windows; shutpc translates to each system's native tool
 - 🛡️ **Safe by default** — asks before power actions, `--dry-run` previews the exact OS command, and commands never run through a shell
 - 🔑 **No sudo guessing** — on Linux it checks what your session may do (many desktops need no sudo at all); macOS uses sudo; shutpc tells you which, every time
-- ⏳ **Watch it count down** — optional live countdown in your own format
+- ⏳ **Watch it count down** — in a terminal, delayed actions tick a live clock countdown by default (or hand the timer to the OS with `--no-countdown`)
 - 🪶 **Zero dependencies** — just Node ≥ 22 and tools your OS already has
 
 ## 🕐 Times, your way
@@ -111,7 +131,17 @@ shutpc shutdown --in 90m --countdown --format "T-minus %h:%M:%S — fires %t"
 | `target` | `23:30` (when it fires) |
 | `"T-minus %h:%M:%S"` | your own template — `%h %m %s` totals, `%H %M %S` parts, `%t` target time |
 
-Without `--countdown`, shutpc hands the timer to your OS and exits immediately.
+In a terminal, `--countdown` is now the **default** for delayed actions: shutpc
+stays open ticking a live clock (`⏳ 00:29:41 left — …`), then acts at zero.
+Ticking displays use the `clock` format unless you pass `--format`; the plan
+header still shows human time (`in 1h 30m`). To restore the old behaviour —
+hand the timer to your OS and exit at once — use `--no-countdown`
+(alias `--detach`). Scripts, `--json` and `--quiet` never block either way.
+
+Checking what's scheduled is one word: `shutpc timer` (alias `status`) prints
+a single line — `⏰ shutdown scheduled for 02:38 (in 40m) — cancel with: shutpc abort`.
+Bare `shutpc` does the same whenever a timer is already active, and
+`shutpc timer 45m` sets a new shutdown timer instead of showing one.
 
 ## ☕ Awake mode — keep the PC awake
 
@@ -127,7 +157,8 @@ Works on every OS (logind inhibitor on Linux, `caffeinate` on macOS,
 ## 🖥️ Every action, every OS
 
 Actions: `shutdown`, `reboot`, `halt`, `sleep`, `hibernate`, `hybrid-sleep`,
-`logoff`, `lock`, `awake`, plus `abort` (cancel) and `status`.
+`logoff`, `lock`, `awake`, plus `abort` (cancel) and `status`/`timer`
+(what's scheduled? — also what bare `shutpc` prints when a timer is active).
 Run `shutpc` with no arguments in a terminal for a friendly menu.
 
 | Action | Linux | macOS | Windows |

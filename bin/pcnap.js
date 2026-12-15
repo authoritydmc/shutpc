@@ -25,7 +25,8 @@ Usage:
   shutpc <action> [time] [options]
   shutpc in <time>  ·  shutpc at <HH:MM>
   shutpc --in <time>  ·  shutpc --at <HH:MM>   (shutdown is the default action)
-  shutpc                            (interactive menu, in a terminal)
+  shutpc                            (interactive menu in a terminal; prints
+                                       status instead when a timer is already active)
   shutpc doctor                     (check this machine can run every action)
   shutpc completions <shell>        (bash | zsh | fish | powershell)
 
@@ -41,7 +42,9 @@ Actions:
   awake | caffeine | keep-awake    keep the machine awake (--in 2h, or until Ctrl-C;
                                       shows a live countdown while holding)
   abort | cancel                   cancel a scheduled shutdown
-  status                           show scheduled jobs where the OS exposes them
+  status | timer                   show the scheduled shutdown/reboot the OS
+                                       knows about (bare "shutpc" does this too
+                                       when a timer is already active)
 
 Time (smart conversion — every form means the same thing):
   --in 90m          --in 90            --in 1.5h       --in "1h 30m"
@@ -52,10 +55,14 @@ Time (smart conversion — every form means the same thing):
   Units: s sec m min h hr d w   ·   A bare action with "now" or no time runs immediately.
 
 Countdown & format:
-  --countdown                       shutpc stays open, shows a live countdown,
-                                      then runs the action at zero (closing the
-                                      terminal or Ctrl-C cancels). Default mode
-                                      hands the timer to the OS and exits at once.
+  --countdown                       shutpc stays open, shows a live ticking-clock
+                                      countdown, then runs the action at zero
+                                      (closing the terminal or Ctrl-C cancels).
+                                      This is now the default in a terminal for
+                                      delayed actions; use --no-countdown (alias
+                                      --detach) to hand the timer to the OS and
+                                      exit at once instead. Ticking displays
+                                      default to the clock format (see --format).
   --format <fmt> | --fmt <fmt>      how durations are shown, e.g.:
                                       human (default)  1h 30m
                                       clock            01:30:00 (remaining)
@@ -72,6 +79,8 @@ Options:
   -y, --yes                         skip the confirmation prompt
   -n, --dry-run                     show the exact OS command, run nothing
   --json                            machine-readable JSON output (for scripts)
+      --no-update-check             never check for a newer shutpc release
+                                      (also: SHUTPC_NO_UPDATE_CHECK=1)
   -m, --message <text>              message shown by the OS at shutdown
   -f, --force                       force apps closed (Windows /f)
       --after <time>                alias for --in
@@ -96,6 +105,8 @@ Examples:
   shutpc shutdown --in 90m --dry-run --json         # same, machine-readable
   shutpc doctor                                     # can this machine do everything?
   shutpc abort                                      # cancel a scheduled shutdown
+  shutpc timer                                      # is anything scheduled? (alias: status)
+  shutpc timer 45m                                  # set a shutdown timer (same as: shutpc 45m)
 
 Safety: without --yes shutpc asks before power actions. --dry-run runs nothing.
 Privilege: on Linux shutpc probes logind first — if your session may shut down
@@ -143,12 +154,13 @@ function parseArgs(argv) {
     force: false,
     yes: false,
     dryRun: false,
-    countdown: false,
+    countdown: undefined, // tri-state: undefined = auto (ticking clock in a TTY)
     format: undefined,
     sudoMode: 'auto',
     quiet: false,
     verbose: false,
     json: false,
+    noUpdateCheck: false,
     help: false,
     version: false,
   };
@@ -202,8 +214,15 @@ function parseArgs(argv) {
       case '--countdown':
         args.countdown = true;
         break;
+      case '--no-countdown':
+      case '--detach':
+        args.countdown = false;
+        break;
       case '--json':
         args.json = true;
+        break;
+      case '--no-update-check':
+        args.noUpdateCheck = true;
         break;
       case '-q':
       case '--quiet':
@@ -312,6 +331,16 @@ function route(args) {
     if ((firstLower === 'in' || firstLower === 'after' || firstLower === 'at') && rest.length >= 2) {
       action = 'shutdown';
       rest = rest.slice(takeKeywordTime(rest));
+    } else if ((firstLower === 'timer' || firstLower === 'timers') && rest.length >= 2) {
+      // `shutpc timer 45m` sets a shutdown timer; bare `shutpc timer` shows status.
+      action = 'shutdown';
+      const afterTimer = rest.slice(1);
+      const consumed = takeKeywordTime(afterTimer);
+      if (consumed > 0) rest = rest.slice(1 + consumed);
+      else {
+        setTime(afterTimer[0]);
+        rest = rest.slice(2);
+      }
     } else if (canonical) {
       action = canonical;
       rest = rest.slice(1);
@@ -451,6 +480,15 @@ async function main(argv = process.argv.slice(2)) {
     return 0;
   }
 
+  // Periodic update check: every few runs, TTY only, notice on stderr so
+  // --json/stdout consumers are never disturbed (opt out: --no-update-check).
+  if (!args.noUpdateCheck && !args.json && !args.quiet && process.stdout.isTTY) {
+    try {
+      const notice = await pcnap.checkForUpdate({ currentVersion: version });
+      if (notice) console.error(notice);
+    } catch { /* update check is best-effort only */ }
+  }
+
   let rl = null;
   const ensureRl = () =>
     (rl ??= readline.createInterface({ input: process.stdin, output: process.stdout }));
@@ -459,6 +497,15 @@ async function main(argv = process.argv.slice(2)) {
     let action;
     try {
       action = route(args);
+      if (!action) {
+        // Bare "shutpc": when a timer is already active, showing its status
+        // is the useful default — ahead of the interactive menu/no-action error.
+        let active = false;
+        try {
+          active = pcnap.hasActiveTimer(pcnap.getStatus());
+        } catch { /* probe failure keeps the old menu/error behaviour */ }
+        if (active) action = 'status';
+      }
       if (!action && process.stdin.isTTY) {
         action = await interactive(ensureRl(), args);
       }
@@ -497,9 +544,27 @@ async function main(argv = process.argv.slice(2)) {
       return 2;
     }
 
+    // Countdown is the default in a terminal for delayed actions: stay open
+    // with a live ticking clock, then act at zero. Scripts (non-TTY, --json,
+    // --quiet) and `--no-countdown`/`--detach` keep the native OS schedule.
+    if (
+      args.countdown === undefined &&
+      delaySec > 0 &&
+      action !== 'awake' &&
+      !args.json &&
+      !args.quiet &&
+      process.stdout.isTTY &&
+      process.stdin.isTTY
+    ) {
+      args.countdown = true;
+    }
+    // Ticking displays default to the clock format; the plan header and
+    // --json report keep the canonical format the user asked for (human).
+    const tickFormat = args.format !== undefined ? format : 'clock';
+
     const rawInput = args.inValue ?? args.atValue ?? args.delayValue;
     const formattedDelay = pcnap.formatCountdown(delaySec, target, format);
-    const countdownNow = pcnap.formatCountdown(delaySec, target, format);
+    const countdownNow = pcnap.formatCountdown(delaySec, target, tickFormat);
 
     const buildOpts = { delaySec, message: args.message, force: args.force, sudoMode: args.sudoMode };
     let plan;
@@ -555,7 +620,9 @@ async function main(argv = process.argv.slice(2)) {
     });
     const printJson = (extra) => console.log(JSON.stringify(makeReport(extra)));
 
-    if (!args.quiet && !args.json) {
+    // Real status/timer reports are one-liners — skip the plan header
+    // (command/note chatter) unless --dry-run previews it or --verbose asks.
+    if (!args.quiet && !args.json && !(action === 'status' && !args.dryRun && !args.verbose)) {
       if (args.dryRun) console.log('🧪 Dry run — nothing will be executed.');
       const when =
         action === 'awake'
@@ -585,8 +652,12 @@ async function main(argv = process.argv.slice(2)) {
         );
       }
       if (plan.note) console.log(`   Note: ${plan.note}`);
-      if (!args.countdown && delaySec > 0 && ['shutdown', 'reboot', 'halt'].includes(action) && !args.dryRun) {
-        console.log('   Cancel anytime with: shutpc abort');
+      if (!args.countdown && delaySec > 0 && !args.dryRun) {
+        console.log(
+          ['shutdown', 'reboot', 'halt'].includes(action)
+            ? '   Check anytime with: shutpc timer · Cancel anytime with: shutpc abort'
+            : '   Check anytime with: shutpc timer'
+        );
       }
     }
 
@@ -598,6 +669,24 @@ async function main(argv = process.argv.slice(2)) {
         console.log('Dry run only — nothing was executed. Remove --dry-run to run it for real.');
       }
       return 0;
+    }
+
+    if (action === 'status' && !args.dryRun) {
+      const info = pcnap.getStatus({ platform: plan.platform });
+      if (args.json) {
+        printJson({
+          executed: true,
+          status: info.available ? 0 : 1,
+          scheduled: info.scheduled,
+          timers: info.timers,
+        });
+      } else if (!args.quiet) {
+        for (const line of info.lines) console.log(line);
+        if (!info.available) {
+          console.error(`Error: could not determine the scheduled shutdown state on ${plan.platform}.`);
+        }
+      }
+      return info.available ? 0 : 1;
     }
 
     const needsConfirm =
@@ -643,7 +732,7 @@ async function main(argv = process.argv.slice(2)) {
       try {
         await pcnap.runCountdown({
           target,
-          format,
+          format: tickFormat,
           intervalMs: 200,
           isCancelled: () => cancelled,
           onTick: (remaining, rendered) => {
@@ -702,7 +791,7 @@ async function main(argv = process.argv.slice(2)) {
       try {
         await pcnap.runCountdown({
           target,
-          format,
+          format: tickFormat,
           intervalMs: 200,
           isCancelled: () => cancelled,
           onTick: (remaining, rendered) => {
@@ -772,7 +861,10 @@ async function main(argv = process.argv.slice(2)) {
       } else if (args.countdown) {
         console.log(`Done — executed: ${plan.displayCommand}`);
       } else if (delaySec > 0) {
-        console.log(`Done — ${action} scheduled in ${formattedDelay} (at ${pcnap.formatClock(target)}). Cancel with: shutpc abort`);
+        const suffix = ['shutdown', 'reboot', 'halt'].includes(action)
+          ? ' Check with: shutpc timer · Cancel with: shutpc abort'
+          : ' Check with: shutpc timer';
+        console.log(`Done — ${action} scheduled in ${formattedDelay} (at ${pcnap.formatClock(target)}).${suffix}`);
       } else {
         console.log(`Done — executed: ${plan.displayCommand}`);
       }

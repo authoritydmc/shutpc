@@ -6,13 +6,14 @@ ACTIONS = [
     "shutdown", "off", "poweroff", "reboot", "restart", "halt",
     "suspend", "sleep", "hibernate", "hybrid-sleep",
     "logoff", "logout", "lock", "awake", "caffeine", "keep-awake",
-    "abort", "cancel", "status", "doctor", "completions", "in", "at",
+    "abort", "cancel", "status", "timer", "check", "doctor", "completions", "in", "at",
 ]
 FLAGS = [
     "--in", "--after", "--at", "--delay", "--timeout", "--message",
     "--format", "--fmt", "--countdown-format", "--countdown",
     "--dry-run", "--yes", "--force", "--no-sudo", "--sudo",
     "--quiet", "--verbose", "--json", "--help", "--version",
+    "--no-countdown", "--detach", "--no-update-check",
 ]
 
 

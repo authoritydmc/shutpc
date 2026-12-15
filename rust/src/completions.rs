@@ -30,6 +30,8 @@ pub const ACTIONS: &[&str] = &[
     "abort",
     "cancel",
     "status",
+    "timer",
+    "check",
     "doctor",
     "completions",
     "in",
@@ -56,6 +58,9 @@ pub const FLAGS: &[&str] = &[
     "--json",
     "--help",
     "--version",
+    "--no-countdown",
+    "--detach",
+    "--no-update-check",
 ];
 
 fn bash() -> String {

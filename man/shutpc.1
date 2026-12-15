@@ -108,8 +108,20 @@ Windows: SetThreadExecutionState via PowerShell (power settings unchanged).
 Cancel a previously scheduled action (per\-OS native cancel plus, on
 Windows, the shutpc Task Scheduler jobs listed in the printed note).
 .TP
-.B status
-Show scheduled jobs where the OS exposes them.
+.B status | timer | check
+Show the scheduled shutdown/reboot/halt where the OS exposes it (Linux:
+logind via
+.BR shutdown\ -\\-show ,
+with a
+.BR busctl
+fallback, plus transient systemd\-run sleep/hibernate timers).
+Followed by a time,
+.B timer
+instead sets a shutdown timer (e.g.
+.IR "timer\ 45m" ).
+Bare
+.B shutpc
+prints this status by default whenever a timer is already active.
 .TP
 .B doctor
 Diagnose this machine: platform, Node version, root/sudo status, whether
@@ -163,9 +175,22 @@ Run immediately (also the default when no time is given).
 .SH OPTIONS
 .TP
 .B \-\-countdown
-Stay in the foreground showing a live countdown, then run the action at
-zero. Closing the terminal or pressing Ctrl\-C cancels; nothing runs.
-Without this flag the timer is handed to the OS and shutpc exits at once.
+Stay in the foreground showing a live ticking\-clock countdown, then run
+the action at zero. Closing the terminal or pressing Ctrl\-C cancels;
+nothing runs. In a terminal this is now the default for delayed actions
+(ticking displays use the
+.B clock
+format unless
+.B \-\-format
+is given). Use
+.B \-\-no\-countdown
+(alias
+.BR \-\-detach )
+to hand the timer to the OS and exit at once instead; scripts, non\-TTY,
+.BR \-\-json
+and
+.B \-\-quiet
+never block.
 Not applicable to
 .BR abort
 or
@@ -228,6 +253,11 @@ on Linux and macOS. Default: automatic (see
 .B \-q, \-\-quiet
 Suppress plan, countdown and status chatter (errors still print).
 .TP
+.B \-\-no\-update\-check
+Never check for a newer shutpc release (the check otherwise runs every
+10 runs, at most once every 12 hours, terminal only; also disabled by
+.BR SHUTPC_NO_UPDATE_CHECK=1 ).
+.TP
 .B \-v, \-\-verbose
 Extra detail: platform, raw delay seconds, sudo decision, format.
 .TP
@@ -238,6 +268,8 @@ Print help. \fB\-V\fR, \fB\-\-version\fR prints the version.
 .nf
 shutpc 90m                                  # shutdown in 1.5 hours
 npx shutpc in 90m                           # same, without installing
+shutpc timer                                # what's scheduled?
+shutpc timer 45m                            # set a shutdown timer
 shutpc shutdown --in 1.5h                   # explicit form, same thing
 shutpc at 23:30                             # shutdown tonight at 23:30
 shutpc reboot --at tomorrow 07:00

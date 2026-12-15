@@ -23,6 +23,8 @@ from .platforms import build_plan
 from .times import parse_duration, parse_at, seconds_until, format_clock
 from .doctor import diagnose
 from .completions import generate_completions
+from .status import get_status, has_active_timer
+from .update import check_for_update
 
 CONFIRM_ACTIONS = {"shutdown", "reboot", "halt", "suspend", "hibernate", "hybrid-sleep", "logoff"}
 SHELLS = ["bash", "zsh", "fish", "powershell"]
@@ -50,7 +52,8 @@ Usage:
   shutpc <action> [time] [options]
   shutpc in <time>  ·  shutpc at <HH:MM>
   shutpc --in <time>  ·  shutpc --at <HH:MM>   (shutdown is the default action)
-  shutpc                            (interactive menu, in a terminal)
+  shutpc                            (interactive menu in a terminal; prints
+                                       status instead when a timer is already active)
   shutpc doctor                     (check this machine can run every action)
   shutpc completions <shell>        (bash | zsh | fish | powershell)
 
@@ -66,7 +69,9 @@ Actions:
   awake | caffeine | keep-awake    keep the machine awake (--in 2h, or until Ctrl-C;
                                       shows a live countdown while holding)
   abort | cancel                   cancel a scheduled shutdown
-  status                           show scheduled jobs where the OS exposes them
+  status | timer                   show the scheduled shutdown/reboot the OS
+                                       knows about (bare "shutpc" does this too
+                                       when a timer is already active)
 
 Time (smart conversion — every form means the same thing):
   --in 90m          --in 90            --in 1.5h       --in "1h 30m"
@@ -77,10 +82,14 @@ Time (smart conversion — every form means the same thing):
   Units: s sec m min h hr d w   ·   A bare action with "now" or no time runs immediately.
 
 Countdown & format:
-  --countdown                       shutpc stays open, shows a live countdown,
-                                      then runs the action at zero (closing the
-                                      terminal or Ctrl-C cancels). Default mode
-                                      hands the timer to the OS and exits at once.
+  --countdown                       shutpc stays open, shows a live ticking-clock
+                                      countdown, then runs the action at zero
+                                      (closing the terminal or Ctrl-C cancels).
+                                      This is now the default in a terminal for
+                                      delayed actions; use --no-countdown (alias
+                                      --detach) to hand the timer to the OS and
+                                      exit at once instead. Ticking displays
+                                      default to the clock format (see --format).
                                       With a timed awake hold, the countdown
                                       ticks alongside the hold instead.
   --format <fmt> | --fmt <fmt>      how durations are shown, e.g.:
@@ -99,6 +108,8 @@ Options:
   -y, --yes                         skip the confirmation prompt
   -n, --dry-run                     show the exact OS command, run nothing
   --json                            machine-readable JSON output (for scripts)
+      --no-update-check             never check for a newer shutpc release
+                                      (also: SHUTPC_NO_UPDATE_CHECK=1)
   -m, --message <text>              message shown by the OS at shutdown
   -f, --force                       force apps closed (Windows /f)
       --after <time>                alias for --in
@@ -124,6 +135,8 @@ Examples:
   shutpc shutdown --in 90m --dry-run --json         # same, machine-readable
   shutpc doctor                                     # can this machine do everything?
   shutpc abort                                      # cancel a scheduled shutdown
+  shutpc timer                                      # is anything scheduled? (alias: status)
+  shutpc timer 45m                                  # set a shutdown timer (same as: shutpc 45m)
 
 Safety: without --yes shutpc asks before power actions. --dry-run runs nothing.
 Privilege: on Linux shutpc probes logind first — if your session may shut down
@@ -152,8 +165,9 @@ def is_clock_time(value) -> bool:
 def parse_args(argv):
     args = SimpleNamespace(
         positional=[], in_value=None, at_value=None, delay_value=None, message="",
-        force=False, yes=False, dry_run=False, countdown=False, format=None,
+        force=False, yes=False, dry_run=False, countdown=None, format=None,  # countdown: None = auto
         sudo_mode="auto", quiet=False, verbose=False, json=False, help=False, version=False,
+        no_update_check=False,
     )
     i = 0
     argv = list(argv)
@@ -185,8 +199,12 @@ def parse_args(argv):
             args.dry_run = True
         elif token == "--countdown":
             args.countdown = True
+        elif token in ("--no-countdown", "--detach"):
+            args.countdown = False
         elif token == "--json":
             args.json = True
+        elif token == "--no-update-check":
+            args.no_update_check = True
         elif token in ("-q", "--quiet"):
             args.quiet = True
         elif token in ("-v", "--verbose"):
@@ -268,6 +286,15 @@ def route(args):
         if first_lower in ("in", "after", "at") and len(rest) >= 2:
             action = "shutdown"
             rest = rest[take_keyword_time(rest):]
+        elif first_lower in ("timer", "timers") and len(rest) >= 2:
+            # `shutpc timer 45m` sets a shutdown timer; bare `shutpc timer` shows status.
+            action = "shutdown"
+            consumed = take_keyword_time(rest[1:])
+            if consumed:
+                rest = rest[1 + consumed:]
+            else:
+                set_time(rest[1])
+                rest = rest[2:]
         elif canonical:
             action = canonical
             rest = rest[1:]
@@ -409,8 +436,26 @@ def main(argv=None) -> int:
         print(generate_completions(shell))
         return 0
 
+    # Periodic update check: every few runs, TTY only, notice on stderr so
+    # --json/stdout consumers are never disturbed (opt out: --no-update-check).
+    if not args.no_update_check and not args.json and not args.quiet and sys.stdout.isatty():
+        try:
+            notice = check_for_update(VERSION)
+            if notice:
+                print(notice, file=sys.stderr)
+        except Exception:
+            pass
+
     try:
         action = route(args)
+        if not action:
+            # Bare "shutpc": when a timer is already active, showing its
+            # status is the useful default — ahead of the menu/no-action error.
+            try:
+                if has_active_timer(get_status()):
+                    action = "status"
+            except Exception:
+                pass
         if not action and sys.stdin.isatty():
             action = interactive(args)
     except (UsageError, ValueError, TypeError) as err:
@@ -435,8 +480,18 @@ def main(argv=None) -> int:
         print(f"Error: {err}", file=sys.stderr)
         return 2
 
+    # Countdown is the default in a terminal for delayed actions: stay open
+    # with a live ticking clock, then act at zero. Scripts (non-TTY, --json,
+    # --quiet) and `--no-countdown`/`--detach` keep the native OS schedule.
+    if (args.countdown is None and delay_sec > 0 and action != "awake"
+            and not args.json and not args.quiet
+            and sys.stdout.isatty() and sys.stdin.isatty()):
+        args.countdown = True
+    tick_fmt = fmt if args.format is not None else "clock"
+
     raw_input = args.in_value if args.in_value is not None else (args.at_value if args.at_value is not None else args.delay_value)
     formatted_delay = format_countdown(delay_sec, target, fmt)
+    tick_delay = format_countdown(delay_sec, target, tick_fmt)
     effective_delay = 0 if (args.countdown and action != "awake") else delay_sec
     try:
         plan = build_plan(action, delay_sec=effective_delay, message=args.message,
@@ -480,7 +535,9 @@ def main(argv=None) -> int:
     def print_json(**extra):
         print(json.dumps(make_report(**extra)))
 
-    if not args.quiet and not args.json:
+    # Real status/timer reports are one-liners — skip the plan header
+    # (command/note chatter) unless --dry-run previews it or --verbose asks.
+    if not args.quiet and not args.json and not (action == "status" and not args.dry_run and not args.verbose):
         if args.dry_run:
             print("🧪 Dry run — nothing will be executed.")
         if action == "awake":
@@ -496,9 +553,9 @@ def main(argv=None) -> int:
         print(f"{'🛑' if action == 'shutdown' else '▶'} {action}{when}")
         if args.countdown or (action == "awake" and delay_sec > 0 and sys.stdout.isatty()):
             if action == "awake":
-                print(f"⏳ Countdown: shutpc stays running ({formatted_delay} left), keeping this machine awake until then.")
+                print(f"⏳ Countdown: shutpc stays running ({tick_delay} left), keeping this machine awake until then.")
             else:
-                print(f"⏳ Countdown: shutpc stays running ({formatted_delay} left), then executes at zero.")
+                print(f"⏳ Countdown: shutpc stays running ({tick_delay} left), then executes at zero.")
             cmd = (immediate_plan or plan)["display_command"]
             print(f"   Command: {cmd if cmd else '(informational — see note)'}")
         elif plan["display_command"]:
@@ -509,8 +566,11 @@ def main(argv=None) -> int:
             print(f"   platform={plan['platform']} delay={delay_sec}s needsSudo={plan['needs_sudo']} usedSudo={plan['used_sudo']} format={fmt}")
         if plan["note"]:
             print(f"   Note: {plan['note']}")
-        if not args.countdown and delay_sec > 0 and action in ("shutdown", "reboot", "halt") and not args.dry_run:
-            print("   Cancel anytime with: shutpc abort")
+        if not args.countdown and delay_sec > 0 and not args.dry_run:
+            if action in ("shutdown", "reboot", "halt"):
+                print("   Check anytime with: shutpc timer · Cancel anytime with: shutpc abort")
+            else:
+                print("   Check anytime with: shutpc timer")
 
     if args.countdown and args.dry_run:
         if args.json:
@@ -519,6 +579,18 @@ def main(argv=None) -> int:
             print(f"   First tick would show: {formatted_delay}")
             print("Dry run only — nothing was executed. Remove --dry-run to run it for real.")
         return 0
+
+    if action == "status" and not args.dry_run:
+        info = get_status(platform=plan["platform"])
+        if args.json:
+            print_json(executed=True, status=0 if info["available"] else 1,
+                       scheduled=info["scheduled"], timers=info["timers"])
+        elif not args.quiet:
+            for line in info["lines"]:
+                print(line)
+            if not info["available"]:
+                print(f'Error: could not determine the scheduled shutdown state on {plan["platform"]}.', file=sys.stderr)
+        return 0 if info["available"] else 1
 
     needs_confirm = action in CONFIRM_ACTIONS and not args.yes and not args.dry_run and bool(plan["argv"])
     if needs_confirm:
@@ -560,7 +632,7 @@ def main(argv=None) -> int:
                 print(f"⏳ {rendered} left — {action} at {format_clock(target)}")
 
         try:
-            run_countdown(target, fmt, on_tick=_tick, interval_ms=200)
+            run_countdown(target, tick_fmt, on_tick=_tick, interval_ms=200)
         except (CountdownCancelled, KeyboardInterrupt):
             if sys.stdout.isatty() and not args.json:
                 print()
@@ -601,7 +673,7 @@ def main(argv=None) -> int:
                 print(f"⏳ {rendered} left — awake until {format_clock(target)}")
 
         try:
-            run_countdown(target, fmt, on_tick=_tick_awake, interval_ms=200, is_cancelled=_is_cancelled)
+            run_countdown(target, tick_fmt, on_tick=_tick_awake, interval_ms=200, is_cancelled=_is_cancelled)
         except (CountdownCancelled, KeyboardInterrupt):
             if state["cancel_reason"] != "holder":
                 state["cancel_reason"] = "user"
@@ -658,7 +730,9 @@ def main(argv=None) -> int:
         elif args.countdown:
             print(f"Done — executed: {plan['display_command']}")
         elif delay_sec > 0:
-            print(f"Done — {action} scheduled in {formatted_delay} (at {format_clock(target)}). Cancel with: shutpc abort")
+            suffix = (" Check with: shutpc timer · Cancel with: shutpc abort"
+                      if action in ("shutdown", "reboot", "halt") else " Check with: shutpc timer")
+            print(f"Done — {action} scheduled in {formatted_delay} (at {format_clock(target)}).{suffix}")
         else:
             print(f"Done — executed: {plan['display_command']}")
     return 0

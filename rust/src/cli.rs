@@ -54,7 +54,8 @@ Usage:
   shutpc <action> [time] [options]
   shutpc in <time>  ·  shutpc at <HH:MM>
   shutpc --in <time>  ·  shutpc --at <HH:MM>   (shutdown is the default action)
-  shutpc                            (interactive menu, in a terminal)
+  shutpc                            (interactive menu in a terminal; prints
+                                       status instead when a timer is already active)
   shutpc doctor                     (check this machine can run every action)
   shutpc completions <shell>        (bash | zsh | fish | powershell)
 
@@ -70,7 +71,9 @@ Actions:
   awake | caffeine | keep-awake    keep the machine awake (--in 2h, or until Ctrl-C;
                                       shows a live countdown while holding)
   abort | cancel                   cancel a scheduled shutdown
-  status                           show scheduled jobs where the OS exposes them
+  status | timer                   show the scheduled shutdown/reboot the OS
+                                       knows about (bare "shutpc" does this too
+                                       when a timer is already active)
 
 Time (smart conversion — every form means the same thing):
   --in 90m          --in 90            --in 1.5h       --in "1h 30m"
@@ -81,10 +84,14 @@ Time (smart conversion — every form means the same thing):
   Units: s sec m min h hr d w   ·   A bare action with "now" or no time runs immediately.
 
 Countdown & format:
-  --countdown                       shutpc stays open, shows a live countdown,
-                                      then runs the action at zero (closing the
-                                      terminal or Ctrl-C cancels). Default mode
-                                      hands the timer to the OS and exits at once.
+  --countdown                       shutpc stays open, shows a live ticking-clock
+                                      countdown, then runs the action at zero
+                                      (closing the terminal or Ctrl-C cancels).
+                                      This is now the default in a terminal for
+                                      delayed actions; use --no-countdown (alias
+                                      --detach) to hand the timer to the OS and
+                                      exit at once instead. Ticking displays
+                                      default to the clock format (see --format).
                                       With a timed awake hold, the countdown
                                       ticks alongside the hold instead.
   --format <fmt> | --fmt <fmt>      how durations are shown, e.g.:
@@ -103,6 +110,8 @@ Options:
   -y, --yes                         skip the confirmation prompt
   -n, --dry-run                     show the exact OS command, run nothing
   --json                            machine-readable JSON output (for scripts)
+      --no-update-check             never check for a newer shutpc release
+                                      (also: SHUTPC_NO_UPDATE_CHECK=1)
   -m, --message <text>              message shown by the OS at shutdown
   -f, --force                       force apps closed (Windows /f)
       --after <time>                alias for --in
@@ -128,6 +137,8 @@ Examples:
   shutpc shutdown --in 90m --dry-run --json         # same, machine-readable
   shutpc doctor                                     # can this machine do everything?
   shutpc abort                                      # cancel a scheduled shutdown
+  shutpc timer                                      # is anything scheduled? (alias: status)
+  shutpc timer 45m                                  # set a shutdown timer (same as: shutpc 45m)
 
 Safety: without --yes shutpc asks before power actions. --dry-run runs nothing.
 Privilege: on Linux shutpc probes logind first — if your session may shut down
@@ -152,6 +163,8 @@ struct Args {
     yes: bool,
     dry_run: bool,
     countdown: bool,
+    no_countdown: bool,
+    no_update_check: bool,
     format: Option<String>,
     sudo_mode: String,
     quiet: bool,
@@ -198,7 +211,9 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
             "-f" | "--force" => args.force = true,
             "-n" | "--dry-run" => args.dry_run = true,
             "--countdown" => args.countdown = true,
+            "--no-countdown" | "--detach" => args.no_countdown = true,
             "--json" => args.json = true,
+            "--no-update-check" => args.no_update_check = true,
             "-q" | "--quiet" => args.quiet = true,
             "-v" | "--verbose" => args.verbose = true,
             "--no-sudo" => args.sudo_mode = "never".into(),
@@ -292,6 +307,18 @@ fn route(args: &mut Args) -> Result<Option<String>, String> {
             action = Some("shutdown".into());
             let n = take_keyword(args, &rest)?;
             rest.drain(..n);
+        } else if (first_lower == "timer" || first_lower == "timers") && rest.len() >= 2 {
+            // `shutpc timer 45m` sets a shutdown timer; bare `shutpc timer` shows status.
+            action = Some("shutdown".into());
+            let after: Vec<String> = rest[1..].to_vec();
+            let n = take_keyword(args, &after)?;
+            if n > 0 {
+                rest.drain(..1 + n);
+            } else {
+                let v = after[0].clone();
+                set_time(args, &v, "auto")?;
+                rest.drain(..2);
+            }
         } else if let Some(c) = canonical {
             action = Some(c);
             rest.remove(0);
@@ -545,10 +572,23 @@ pub fn main(argv: Vec<String>) -> i32 {
         }
     }
 
+    // Periodic update check: every few runs, TTY only, notice on stderr so
+    // --json/stdout consumers are never disturbed (opt out: --no-update-check).
+    if !args.no_update_check && !args.json && !args.quiet && std::io::stdout().is_terminal() {
+        if let Some(notice) = crate::update_check::check_for_update(VERSION) {
+            eprintln!("{notice}");
+        }
+    }
+
     let action: String = match route(&mut args) {
         Ok(Some(a)) => a,
         Ok(None) => {
-            if std::io::stdin().is_terminal() {
+            // Bare "shutpc": when a timer is already active, showing its
+            // status is the useful default — ahead of the menu/no-action error.
+            let probe = crate::status::get_status_now();
+            if crate::status::has_active_timer(&probe) {
+                "status".to_string()
+            } else if std::io::stdin().is_terminal() {
                 match interactive(&mut args) {
                     Ok(a) => a,
                     Err(e) => {
@@ -599,7 +639,23 @@ pub fn main(argv: Vec<String>) -> i32 {
         .clone()
         .or_else(|| args.at_value.clone())
         .or_else(|| args.delay_value.clone());
+    // Countdown is the default in a terminal for delayed actions: stay open
+    // with a live ticking clock, then act at zero. Scripts (non-TTY, --json,
+    // --quiet) and `--no-countdown`/`--detach` keep the native OS schedule.
+    if !args.countdown
+        && !args.no_countdown
+        && delay_sec > 0
+        && action != "awake"
+        && !args.json
+        && !args.quiet
+        && std::io::stdout().is_terminal()
+        && std::io::stdin().is_terminal()
+    {
+        args.countdown = true;
+    }
+    let tick_fmt = if args.format.is_some() { fmt.clone() } else { "clock".to_string() };
     let formatted_delay = format_countdown(delay_sec, target_epoch, now.offset, &fmt, now.epoch);
+    let tick_delay = format_countdown(delay_sec, target_epoch, now.offset, &tick_fmt, now.epoch);
     let effective_delay = if args.countdown && action != "awake" {
         0
     } else {
@@ -714,7 +770,9 @@ pub fn main(argv: Vec<String>) -> i32 {
             format!("{{{}}}", fields.join(","))
         };
 
-    if !args.quiet && !args.json {
+    // Real status/timer reports are one-liners — skip the plan header
+    // (command/note chatter) unless --dry-run previews it or --verbose asks.
+    if !args.quiet && !args.json && !(action == "status" && !args.dry_run && !args.verbose) {
         if args.dry_run {
             println!("🧪 Dry run — nothing will be executed.");
         }
@@ -750,9 +808,9 @@ pub fn main(argv: Vec<String>) -> i32 {
         if args.countdown || (action == "awake" && delay_sec > 0 && std::io::stdout().is_terminal())
         {
             if action == "awake" {
-                println!("⏳ Countdown: shutpc stays running ({formatted_delay} left), keeping this machine awake until then.");
+                println!("⏳ Countdown: shutpc stays running ({tick_delay} left), keeping this machine awake until then.");
             } else {
-                println!("⏳ Countdown: shutpc stays running ({formatted_delay} left), then executes at zero.");
+                println!("⏳ Countdown: shutpc stays running ({tick_delay} left), then executes at zero.");
             }
             println!(
                 "   Command: {}",
@@ -785,12 +843,12 @@ pub fn main(argv: Vec<String>) -> i32 {
         if !plan.note.is_empty() {
             println!("   Note: {}", plan.note);
         }
-        if !args.countdown
-            && delay_sec > 0
-            && ["shutdown", "reboot", "halt"].contains(&action.as_str())
-            && !args.dry_run
-        {
-            println!("   Cancel anytime with: shutpc abort");
+        if !args.countdown && delay_sec > 0 && !args.dry_run {
+            if ["shutdown", "reboot", "halt"].contains(&action.as_str()) {
+                println!("   Check anytime with: shutpc timer · Cancel anytime with: shutpc abort");
+            } else {
+                println!("   Check anytime with: shutpc timer");
+            }
         }
     }
 
@@ -801,10 +859,56 @@ pub fn main(argv: Vec<String>) -> i32 {
                 make_report(&plan, &capability, &[("executed", "false".into())])
             );
         } else if !args.quiet {
-            println!("   First tick would show: {formatted_delay}");
+            println!("   First tick would show: {tick_delay}");
             println!("Dry run only — nothing was executed. Remove --dry-run to run it for real.");
         }
         return 0;
+    }
+
+    if action == "status" && !args.dry_run {
+        let info = crate::status::get_status(&plan.platform, now.epoch, now.offset);
+        if args.json {
+            let scheduled_json = match &info.scheduled {
+                Some(s) => format!(
+                    "{{\"action\":\"{}\",\"kind\":\"{}\",\"targetEpochSec\":{},\"inSec\":{},\"source\":\"{}\"}}",
+                    json_escape(&s.action),
+                    json_escape(&s.kind),
+                    s.target_epoch_sec.map(|v| v.to_string()).unwrap_or_else(|| "null".into()),
+                    s.in_sec.map(|v| v.to_string()).unwrap_or_else(|| "null".into()),
+                    json_escape(&s.source)
+                ),
+                None => "null".into(),
+            };
+            let timers_json = format!(
+                "[{}]",
+                info.timers
+                    .iter()
+                    .map(|t| format!("\"{}\"", json_escape(t)))
+                    .collect::<Vec<_>>()
+                    .join(",")
+            );
+            println!(
+                "{}",
+                make_report(
+                    &plan,
+                    &capability,
+                    &[
+                        ("executed", "true".into()),
+                        ("status", if info.available { "0".into() } else { "1".into() }),
+                        ("scheduled", scheduled_json),
+                        ("timers", timers_json),
+                    ]
+                )
+            );
+        } else if !args.quiet {
+            for line in &info.lines {
+                println!("{line}");
+            }
+            if !info.available {
+                eprintln!("Error: could not determine the scheduled shutdown state on {}.", plan.platform);
+            }
+        }
+        return if info.available { 0 } else { 1 };
     }
 
     let needs_confirm = CONFIRM_ACTIONS.contains(&action.as_str())
@@ -857,7 +961,7 @@ pub fn main(argv: Vec<String>) -> i32 {
                 target_epoch,
                 now.offset,
                 now.epoch,
-                &fmt,
+                &tick_fmt,
                 &suffix,
                 args.quiet,
                 args.json,
@@ -910,7 +1014,7 @@ pub fn main(argv: Vec<String>) -> i32 {
                 target_epoch,
                 now.offset,
                 now.epoch,
-                &fmt,
+                &tick_fmt,
                 &suffix,
                 args.quiet,
                 args.json,
@@ -1000,8 +1104,13 @@ pub fn main(argv: Vec<String>) -> i32 {
         } else if args.countdown {
             println!("Done — executed: {}", plan.display_command);
         } else if delay_sec > 0 {
+            let suffix = if ["shutdown", "reboot", "halt"].contains(&action.as_str()) {
+                " Check with: shutpc timer · Cancel with: shutpc abort"
+            } else {
+                " Check with: shutpc timer"
+            };
             println!(
-                "Done — {action} scheduled in {formatted_delay} (at {}). Cancel with: shutpc abort",
+                "Done — {action} scheduled in {formatted_delay} (at {}).{suffix}",
                 format_clock(target_epoch, now.offset, now.epoch, now.offset)
             );
         } else {

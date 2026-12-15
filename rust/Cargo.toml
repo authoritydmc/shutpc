@@ -1,6 +1,6 @@
 [package]
 name = "shutpc"
-version = "0.3.3"
+version = "0.3.4"
 edition = "2021"
 rust-version = "1.75"
 description = "Schedule shutdown, reboot, sleep, hibernate or keep-awake (caffeine mode) from the terminal — Linux, macOS and Windows. One command: shutpc 90m"

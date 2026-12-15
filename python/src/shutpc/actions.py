@@ -15,7 +15,7 @@ ACTION_ALIASES = {
     "awake": "awake", "caffeine": "awake", "keep-awake": "awake",
     "keepawake": "awake", "stay-awake": "awake",
     "abort": "abort", "cancel": "abort", "stop": "abort",
-    "status": "status",
+    "status": "status", "timer": "status", "timers": "status", "check": "status",
 }
 
 CANONICAL_ACTIONS = [
@@ -31,6 +31,6 @@ def normalize_action(value) -> str:
     if not canonical:
         raise ValueError(
             f'Unknown action "{value}". Use one of: {", ".join(CANONICAL_ACTIONS)} '
-            "(aliases: off, poweroff, restart, sleep, caffeine, logout, cancel)"
+            "(aliases: off, poweroff, restart, sleep, caffeine, logout, cancel, timer)"
         )
     return canonical

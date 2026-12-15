@@ -2,6 +2,11 @@ node_modules/
 *.tgz
 .DS_Store
 
+# Internal promotion/working docs — not for end users, keep local only
+docs/
+assets/sms-demo.mp4
+assets/pocketful-terminal.png
+
 # Python build artifacts (python/)
 __pycache__/
 *.py[cod]

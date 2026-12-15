@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "shutpc"
-version = "0.3.3"
+version = "0.3.4"
 description = "Schedule shutdown, reboot, sleep, hibernate or keep-awake (caffeine mode) from the terminal — Linux, macOS and Windows. One command: shutpc 90m"
 readme = "README.md"
 requires-python = ">=3.10"
