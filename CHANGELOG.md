@@ -4,6 +4,19 @@ All notable changes to shutpc are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.5] - 2026-12-16
+
+### Changed
+
+- Countdown mode is opt-in again (`--countdown` only): by default shutpc
+  hands the timer to the OS and exits at once, like running a normal
+  command (reverses the 0.3.4 terminal-default countdown). Ticking
+  displays still default to the `clock` format.
+- Ctrl-C during a shutdown/reboot/halt `--countdown` no longer cancels
+  the timer: the remaining time is handed to the OS scheduler and shutpc
+  exits with the timer still running in the background (cancel it later
+  with `shutpc abort`). For other actions Ctrl-C still cancels.
+
 ## [0.3.4] - 2026-12-16
 
 ### Added

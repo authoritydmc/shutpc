@@ -1,6 +1,6 @@
 """shutpc — schedule shutdown/sleep/caffeine from the terminal (Python port)."""
 
-__version__ = "0.3.4"
+__version__ = "0.3.5"
 
 from .actions import normalize_action, ACTION_ALIASES, CANONICAL_ACTIONS
 from .times import parse_duration, parse_at, format_duration, format_clock

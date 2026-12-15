@@ -38,6 +38,57 @@ const MENU: &[(&str, &str)] = &[
     ("status", "Status"),
 ];
 
+// Ctrl-C during an explicit --countdown for these actions does not cancel
+// the timer: the remaining time is handed to the OS scheduler and shutpc
+// exits, so the timer still fires (cancel later with `shutpc abort`).
+const DETACH_ON_INTERRUPT: &[&str] = &["shutdown", "reboot", "halt"];
+
+#[cfg(unix)]
+static COUNTDOWN_CANCELLED: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+#[cfg(unix)]
+extern "C" fn on_countdown_sigint(_sig: i32) {
+    COUNTDOWN_CANCELLED.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+#[cfg(unix)]
+fn install_countdown_sigint_handler() {
+    extern "C" {
+        fn signal(signum: i32, handler: usize) -> usize;
+    }
+    COUNTDOWN_CANCELLED.store(false, std::sync::atomic::Ordering::SeqCst);
+    unsafe {
+        signal(2, on_countdown_sigint as *const () as usize);
+    }
+}
+
+#[cfg(unix)]
+fn restore_sigint_default() {
+    extern "C" {
+        fn signal(signum: i32, handler: usize) -> usize;
+    }
+    unsafe {
+        signal(2, 0);
+    }
+}
+
+#[cfg(not(unix))]
+fn install_countdown_sigint_handler() {}
+
+#[cfg(not(unix))]
+fn restore_sigint_default() {}
+
+#[cfg(unix)]
+fn countdown_cancelled() -> bool {
+    COUNTDOWN_CANCELLED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+#[cfg(not(unix))]
+fn countdown_cancelled() -> bool {
+    false
+}
+
 fn help_text() -> String {
     format!(
         r#"shutpc {VERSION} — shutdown, reboot, sleep & more from the terminal (Linux, macOS, Windows)
@@ -84,16 +135,21 @@ Time (smart conversion — every form means the same thing):
   Units: s sec m min h hr d w   ·   A bare action with "now" or no time runs immediately.
 
 Countdown & format:
-  --countdown                       shutpc stays open, shows a live ticking-clock
-                                      countdown, then runs the action at zero
-                                      (closing the terminal or Ctrl-C cancels).
-                                      This is now the default in a terminal for
-                                      delayed actions; use --no-countdown (alias
-                                      --detach) to hand the timer to the OS and
-                                      exit at once instead. Ticking displays
-                                      default to the clock format (see --format).
-                                      With a timed awake hold, the countdown
-                                      ticks alongside the hold instead.
+  --countdown                       opt-in foreground mode: stay open with a
+                                      live ticking-clock countdown, then act
+                                      at zero (closing the terminal cancels).
+                                      By default shutpc hands the timer to
+                                      the OS and exits at once — like running
+                                      a normal command. Ctrl-C during a
+                                      shutdown/reboot/halt countdown keeps the
+                                      timer: it hands it to the OS and exits
+                                      (cancel later with: shutpc abort). For
+                                      other actions Ctrl-C cancels. Ticking
+                                      displays default to clock (see --format).
+                                      --no-countdown/--detach selects the
+                                      default mode explicitly. With a timed
+                                      awake hold, the countdown ticks alongside
+                                      the hold instead.
   --format <fmt> | --fmt <fmt>      how durations are shown, e.g.:
                                       human (default)  1h 30m
                                       clock            01:30:00 (remaining)
@@ -639,20 +695,9 @@ pub fn main(argv: Vec<String>) -> i32 {
         .clone()
         .or_else(|| args.at_value.clone())
         .or_else(|| args.delay_value.clone());
-    // Countdown is the default in a terminal for delayed actions: stay open
-    // with a live ticking clock, then act at zero. Scripts (non-TTY, --json,
-    // --quiet) and `--no-countdown`/`--detach` keep the native OS schedule.
-    if !args.countdown
-        && !args.no_countdown
-        && delay_sec > 0
-        && action != "awake"
-        && !args.json
-        && !args.quiet
-        && std::io::stdout().is_terminal()
-        && std::io::stdin().is_terminal()
-    {
-        args.countdown = true;
-    }
+    // Countdown mode is opt-in (--countdown only). By default the timer is
+    // handed to the OS scheduler and shutpc exits like a normal command.
+    // --no-countdown/--detach remain accepted and select that default.
     let tick_fmt = if args.format.is_some() { fmt.clone() } else { "clock".to_string() };
     let formatted_delay = format_countdown(delay_sec, target_epoch, now.offset, &fmt, now.epoch);
     let tick_delay = format_countdown(delay_sec, target_epoch, now.offset, &tick_fmt, now.epoch);
@@ -911,6 +956,7 @@ pub fn main(argv: Vec<String>) -> i32 {
         return if info.available { 0 } else { 1 };
     }
 
+    let mut user_chose_no_sudo = false;
     let needs_confirm = CONFIRM_ACTIONS.contains(&action.as_str())
         && !args.yes
         && !args.dry_run
@@ -935,6 +981,7 @@ pub fn main(argv: Vec<String>) -> i32 {
             let choice = prompt("logind needs a password for this. Use sudo, or run without sudo and answer the system prompt? [sudo|user] [sudo]: ")
                 .to_ascii_lowercase();
             if choice == "user" || choice == "no" || choice == "n" {
+                user_chose_no_sudo = true;
                 if let Ok(p) =
                     build_plan(&action, &make_opts(&args, effective_delay, &now, "never"))
                 {
@@ -948,14 +995,35 @@ pub fn main(argv: Vec<String>) -> i32 {
     // Generic countdown-then-execute (not for awake holds).
     if args.countdown && action != "awake" {
         let target_instant = Instant::now() + Duration::from_secs(delay_sec as u64);
+        install_countdown_sigint_handler();
         let mut last: Option<i64> = None;
+        let mut cancelled = false;
+        let mut remaining: i64 = delay_sec;
         loop {
-            let remaining = remaining_of(target_instant);
-            let suffix = format!(
-                "{} at {}",
-                action,
-                format_clock(target_epoch, now.offset, now.epoch, now.offset)
-            );
+            if countdown_cancelled() {
+                cancelled = true;
+                break;
+            }
+            remaining = remaining_of(target_instant);
+            let hint = if DETACH_ON_INTERRUPT.contains(&action.as_str()) {
+                "Ctrl-C keeps timer running"
+            } else {
+                "Ctrl-C cancels"
+            };
+            let suffix = if std::io::stdout().is_terminal() {
+                format!(
+                    "{} at {} ({})",
+                    action,
+                    format_clock(target_epoch, now.offset, now.epoch, now.offset),
+                    hint
+                )
+            } else {
+                format!(
+                    "{} at {}",
+                    action,
+                    format_clock(target_epoch, now.offset, now.epoch, now.offset)
+                )
+            };
             tick_line(
                 remaining,
                 target_epoch,
@@ -972,8 +1040,68 @@ pub fn main(argv: Vec<String>) -> i32 {
             }
             std::thread::sleep(Duration::from_millis(200));
         }
+        restore_sigint_default();
         if std::io::stdout().is_terminal() && !args.quiet && !args.json {
             println!();
+        }
+        if cancelled {
+            if DETACH_ON_INTERRUPT.contains(&action.as_str()) && !args.dry_run {
+                // Ctrl-C keeps the timer: hand the remaining time to the OS
+                // scheduler and exit — the shutdown/reboot still fires.
+                let native_delay = remaining.max(1);
+                let cap_yes = capability
+                    .as_ref()
+                    .map(|c| c.level == "yes")
+                    .unwrap_or(false);
+                let sudo_mode = if user_chose_no_sudo || cap_yes {
+                    "never".to_string()
+                } else {
+                    args.sudo_mode.clone()
+                };
+                match build_plan(&action, &make_opts(&args, native_delay, &now, &sudo_mode)) {
+                    Ok(native_plan) => match &native_plan.argv {
+                        Some(argv) => match Command::new(&argv[0]).args(&argv[1..]).status() {
+                            Ok(st) if st.success() => {
+                                if !args.quiet && !args.json {
+                                    println!(
+                                        "⏳ Timer continues in background — {action} in {} (at {}). Check with: shutpc timer · Cancel with: shutpc abort",
+                                        crate::times::format_duration(native_delay),
+                                        format_clock(
+                                            now.epoch + native_delay,
+                                            now.offset,
+                                            now.epoch,
+                                            now.offset
+                                        )
+                                    );
+                                }
+                                return 0;
+                            }
+                            Ok(st) => {
+                                let code = st.code().unwrap_or(1);
+                                eprintln!(
+                                    "Command failed with exit code {code}: {}",
+                                    native_plan.display_command
+                                );
+                                return code;
+                            }
+                            Err(e) => {
+                                eprintln!("Error: could not keep the timer running in the background ({e}). Countdown cancelled — nothing was executed.");
+                                return 130;
+                            }
+                        },
+                        None => {
+                            eprintln!("Countdown cancelled — nothing was executed.");
+                            return 130;
+                        }
+                    },
+                    Err(e) => {
+                        eprintln!("Error: could not keep the timer running in the background ({e}). Countdown cancelled — nothing was executed.");
+                        return 130;
+                    }
+                }
+            }
+            eprintln!("Countdown cancelled — nothing was executed.");
+            return 130;
         }
     }
 

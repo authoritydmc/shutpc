@@ -175,22 +175,20 @@ Run immediately (also the default when no time is given).
 .SH OPTIONS
 .TP
 .B \-\-countdown
-Stay in the foreground showing a live ticking\-clock countdown, then run
-the action at zero. Closing the terminal or pressing Ctrl\-C cancels;
-nothing runs. In a terminal this is now the default for delayed actions
-(ticking displays use the
+Opt\-in foreground mode: stay open showing a live ticking\-clock
+countdown, then run the action at zero (closing the terminal cancels).
+By default (and with
+.BR \-\-no\-countdown " / " \-\-detach )
+shutpc hands the timer to the OS and exits at once, like running a normal
+command. Ctrl\-C during a shutdown/reboot/halt countdown keeps the timer:
+the remaining time is handed to the OS scheduler and shutpc exits (cancel
+later with
+.BR shutpc\ abort );
+for other actions Ctrl\-C cancels. Ticking displays use the
 .B clock
 format unless
 .B \-\-format
-is given). Use
-.B \-\-no\-countdown
-(alias
-.BR \-\-detach )
-to hand the timer to the OS and exit at once instead; scripts, non\-TTY,
-.BR \-\-json
-and
-.B \-\-quiet
-never block.
+is given.
 Not applicable to
 .BR abort
 or

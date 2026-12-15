@@ -114,7 +114,7 @@ tap formula (`authoritydmc/homebrew-shutpc` `Formula/shutpc.rb` and
 `packaging/homebrew/shutpc.rb` here) `url`/`sha256` to the new tag.
 
 - **npm** — automatic via the `Publish` workflow on `v*` tags (step 3 above).
-  First published as 0.1.0, latest 0.3.4 at time of writing.
+  First published as 0.1.0, latest 0.3.5 at time of writing.
 - **PyPI** — `shutpc` 0.3.2 first published by token upload (`twine`).
   `PYPI_API_TOKEN` repo secret is set; future releases run the
   `Publish Python` workflow (manual dispatch or GitHub Release), which tests

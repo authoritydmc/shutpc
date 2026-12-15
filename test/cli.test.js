@@ -2,7 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { spawnSync } = require('node:child_process');
+const { spawnSync, spawn } = require('node:child_process');
 const path = require('node:path');
 
 const BIN = path.join(__dirname, '..', 'bin', 'pcnap.js');
@@ -65,6 +65,28 @@ test('countdown is tri-state: auto by default, --no-countdown/--detach opt out',
   assert.equal(parseArgs(['--countdown']).countdown, true);
   assert.equal(parseArgs(['--no-countdown']).countdown, false);
   assert.equal(parseArgs(['--detach']).countdown, false);
+});
+
+test('Ctrl-C keeps shutdown timers running but cancels other countdowns', { skip: process.platform === 'win32' }, () => {
+  const { DETACH_ON_INTERRUPT } = require('../bin/pcnap');
+  assert.deepEqual([...DETACH_ON_INTERRUPT].sort(), ['halt', 'reboot', 'shutdown']);
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [BIN, 'lock', '--in', '60s', '--countdown', '--yes']);
+    let out = '';
+    child.stdout.on('data', (d) => { out += d; });
+    child.stderr.on('data', (d) => { out += d; });
+    const killer = setTimeout(() => child.kill('SIGINT'), 700);
+    const bail = setTimeout(() => { child.kill('SIGKILL'); reject(new Error(`timed out: ${out}`)); }, 8000);
+    child.on('exit', (code) => {
+      clearTimeout(killer);
+      clearTimeout(bail);
+      try {
+        assert.equal(code, 130);
+        assert.match(out, /Countdown cancelled/);
+        resolve();
+      } catch (e) { reject(e); }
+    });
+  });
 });
 
 test('custom template format is applied to the plan', () => {

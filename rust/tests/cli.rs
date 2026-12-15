@@ -85,6 +85,31 @@ fn timer_alias_shows_status_and_sets_timer() {
     assert!(out.contains("shutdown — in 1h 30m"), "{out}");
 }
 
+#[cfg(unix)]
+#[test]
+fn ctrl_c_cancels_non_detach_countdown() {
+    use std::process::Stdio;
+    use std::time::Duration;
+    let child = Command::new(env!("CARGO_BIN_EXE_shutpc"))
+        .args(["lock", "--in", "60s", "--countdown", "--yes"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn shutpc");
+    std::thread::sleep(Duration::from_millis(700));
+    let pid = child.id().to_string();
+    let _ = Command::new("kill").args(["-INT", &pid]).status();
+    let out = child.wait_with_output().expect("wait shutpc");
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.status.code(), Some(130), "{text}");
+    assert!(text.contains("Countdown cancelled"), "{text}");
+}
+
 #[test]
 fn doctor_completions_and_errors() {
     let (code, out, _) = run(&["doctor", "--json"]);

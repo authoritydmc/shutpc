@@ -90,7 +90,7 @@ binary is picked up.
 - 🖥️ **One syntax, every OS** — same command on Linux, macOS and Windows; shutpc translates to each system's native tool
 - 🛡️ **Safe by default** — asks before power actions, `--dry-run` previews the exact OS command, and commands never run through a shell
 - 🔑 **No sudo guessing** — on Linux it checks what your session may do (many desktops need no sudo at all); macOS uses sudo; shutpc tells you which, every time
-- ⏳ **Watch it count down** — in a terminal, delayed actions tick a live clock countdown by default (or hand the timer to the OS with `--no-countdown`)
+- ⏳ **Watch it count down** — opt-in live ticking-clock countdown (`--countdown`); by default the timer is handed to the OS and shutpc exits
 - 🪶 **Zero dependencies** — just Node ≥ 22 and tools your OS already has
 
 ## 🕐 Times, your way
@@ -131,12 +131,14 @@ shutpc shutdown --in 90m --countdown --format "T-minus %h:%M:%S — fires %t"
 | `target` | `23:30` (when it fires) |
 | `"T-minus %h:%M:%S"` | your own template — `%h %m %s` totals, `%H %M %S` parts, `%t` target time |
 
-In a terminal, `--countdown` is now the **default** for delayed actions: shutpc
+By default shutpc hands the timer to your OS and exits at once — like running
+a normal command. Add `--countdown` for the opt-in foreground mode: shutpc
 stays open ticking a live clock (`⏳ 00:29:41 left — …`), then acts at zero.
 Ticking displays use the `clock` format unless you pass `--format`; the plan
-header still shows human time (`in 1h 30m`). To restore the old behaviour —
-hand the timer to your OS and exit at once — use `--no-countdown`
-(alias `--detach`). Scripts, `--json` and `--quiet` never block either way.
+header still shows human time (`in 1h 30m`). Pressing Ctrl-C during a
+shutdown/reboot countdown does **not** cancel it — the remaining timer is
+handed to the OS and still fires (`shutpc abort` cancels it later); for other
+actions Ctrl-C cancels the countdown as before.
 
 Checking what's scheduled is one word: `shutpc timer` (alias `status`) prints
 a single line — `⏰ shutdown scheduled for 02:38 (in 40m) — cancel with: shutpc abort`.

@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
 import sys
+import time
 import unittest
 from datetime import datetime
 from pathlib import Path
@@ -291,6 +293,27 @@ class TestCli(unittest.TestCase):
         r = run_cli("timer", "90m", "--dry-run", "--no-sudo")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("shutdown — in 1h 30m", r.stdout)
+
+    def test_ctrl_c_keeps_shutdown_timers_but_cancels_others(self):
+        from shutpc.cli import DETACH_ON_INTERRUPT_ACTIONS
+        self.assertEqual(DETACH_ON_INTERRUPT_ACTIONS, {"shutdown", "reboot", "halt"})
+        if sys.platform.startswith("win"):
+            self.skipTest("SIGINT delivery differs on Windows")
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(SRC) + os.pathsep + env.get("PYTHONPATH", "")
+        proc = subprocess.Popen([sys.executable, "-m", "shutpc", "lock", "--in", "60s",
+                                 "--countdown", "--yes"],
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                text=True, encoding="utf-8", errors="replace", env=env)
+        try:
+            time.sleep(0.7)
+            proc.send_signal(signal.SIGINT)
+            out, _ = proc.communicate(timeout=15)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+        self.assertEqual(proc.returncode, 130, out)
+        self.assertIn("Countdown cancelled", out)
 
     def test_usage_errors_and_refusal(self):
         # Bare invocation errors only when no timer is active; with an

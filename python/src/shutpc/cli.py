@@ -20,13 +20,17 @@ from .countdown import run_countdown, CountdownCancelled
 from .execute import run_plan, spawn_plan
 from .formats import resolve_format, format_countdown
 from .platforms import build_plan
-from .times import parse_duration, parse_at, seconds_until, format_clock
+from .times import parse_duration, parse_at, seconds_until, format_clock, format_duration
 from .doctor import diagnose
 from .completions import generate_completions
 from .status import get_status, has_active_timer
 from .update import check_for_update
 
 CONFIRM_ACTIONS = {"shutdown", "reboot", "halt", "suspend", "hibernate", "hybrid-sleep", "logoff"}
+# Ctrl-C during an explicit --countdown for these actions does not cancel
+# the timer: the remaining time is handed to the OS scheduler and shutpc
+# exits, so the timer still fires (cancel later with `shutpc abort`).
+DETACH_ON_INTERRUPT_ACTIONS = {"shutdown", "reboot", "halt"}
 SHELLS = ["bash", "zsh", "fish", "powershell"]
 
 MENU = [
@@ -82,16 +86,21 @@ Time (smart conversion — every form means the same thing):
   Units: s sec m min h hr d w   ·   A bare action with "now" or no time runs immediately.
 
 Countdown & format:
-  --countdown                       shutpc stays open, shows a live ticking-clock
-                                      countdown, then runs the action at zero
-                                      (closing the terminal or Ctrl-C cancels).
-                                      This is now the default in a terminal for
-                                      delayed actions; use --no-countdown (alias
-                                      --detach) to hand the timer to the OS and
-                                      exit at once instead. Ticking displays
-                                      default to the clock format (see --format).
-                                      With a timed awake hold, the countdown
-                                      ticks alongside the hold instead.
+  --countdown                       opt-in foreground mode: stay open with a
+                                      live ticking-clock countdown, then act
+                                      at zero (closing the terminal cancels).
+                                      By default shutpc hands the timer to
+                                      the OS and exits at once — like running
+                                      a normal command. Ctrl-C during a
+                                      shutdown/reboot/halt countdown keeps the
+                                      timer: it hands it to the OS and exits
+                                      (cancel later with: shutpc abort). For
+                                      other actions Ctrl-C cancels. Ticking
+                                      displays default to clock (see --format).
+                                      --no-countdown/--detach selects the
+                                      default mode explicitly. With a timed
+                                      awake hold, the countdown ticks alongside
+                                      the hold instead.
   --format <fmt> | --fmt <fmt>      how durations are shown, e.g.:
                                       human (default)  1h 30m
                                       clock            01:30:00 (remaining)
@@ -480,13 +489,9 @@ def main(argv=None) -> int:
         print(f"Error: {err}", file=sys.stderr)
         return 2
 
-    # Countdown is the default in a terminal for delayed actions: stay open
-    # with a live ticking clock, then act at zero. Scripts (non-TTY, --json,
-    # --quiet) and `--no-countdown`/`--detach` keep the native OS schedule.
-    if (args.countdown is None and delay_sec > 0 and action != "awake"
-            and not args.json and not args.quiet
-            and sys.stdout.isatty() and sys.stdin.isatty()):
-        args.countdown = True
+    # Countdown mode is opt-in (--countdown only). By default the timer is
+    # handed to the OS scheduler and shutpc exits like a normal command.
+    # args.countdown is tri-state so --no-countdown/--detach stay accepted.
     tick_fmt = fmt if args.format is not None else "clock"
 
     raw_input = args.in_value if args.in_value is not None else (args.at_value if args.at_value is not None else args.delay_value)
@@ -592,6 +597,7 @@ def main(argv=None) -> int:
                 print(f'Error: could not determine the scheduled shutdown state on {plan["platform"]}.', file=sys.stderr)
         return 0 if info["available"] else 1
 
+    user_chose_no_sudo = False
     needs_confirm = action in CONFIRM_ACTIONS and not args.yes and not args.dry_run and bool(plan["argv"])
     if needs_confirm:
         if not sys.stdin.isatty():
@@ -611,6 +617,7 @@ def main(argv=None) -> int:
             except EOFError:
                 choice = ""
             if choice in ("user", "no", "n"):
+                user_chose_no_sudo = True
                 plan = build_plan(action, delay_sec=effective_delay, message=args.message,
                                   force=args.force, sudo_mode="never")
                 if args.countdown:
@@ -626,7 +633,8 @@ def main(argv=None) -> int:
                 return
             last_shown[0] = remaining
             if sys.stdout.isatty():
-                sys.stdout.write(f"\r\x1b[K⏳ {rendered} left — {action} at {format_clock(target)} (Ctrl-C cancels)")
+                hint = "Ctrl-C keeps timer running" if action in DETACH_ON_INTERRUPT_ACTIONS else "Ctrl-C cancels"
+                sys.stdout.write(f"\r\x1b[K⏳ {rendered} left — {action} at {format_clock(target)} ({hint})")
                 sys.stdout.flush()
             else:
                 print(f"⏳ {rendered} left — {action} at {format_clock(target)}")
@@ -636,6 +644,27 @@ def main(argv=None) -> int:
         except (CountdownCancelled, KeyboardInterrupt):
             if sys.stdout.isatty() and not args.json:
                 print()
+            if action in DETACH_ON_INTERRUPT_ACTIONS and not args.dry_run:
+                # Ctrl-C keeps the timer: hand the remaining time to the OS
+                # scheduler and exit — the shutdown/reboot still fires.
+                try:
+                    native_delay = max(1, last_shown[0] if last_shown[0] is not None else delay_sec)
+                    sudo_mode = "never" if (user_chose_no_sudo or (capability and capability["level"] == "yes")) else args.sudo_mode
+                    native_plan = build_plan(action, delay_sec=native_delay, message=args.message,
+                                             force=args.force, sudo_mode=sudo_mode)
+                    result = run_plan(native_plan)
+                    if result["status"] != 0:
+                        print(f'Command failed with exit code {result["status"]}: {native_plan["display_command"]}', file=sys.stderr)
+                        return result["status"] or 1
+                    if not args.quiet and not args.json:
+                        print(f"⏳ Timer continues in background — {action} in {format_duration(native_delay)} "
+                              f"(at {format_clock(datetime.now() + timedelta(seconds=native_delay))}). "
+                              "Check with: shutpc timer · Cancel with: shutpc abort")
+                    return 0
+                except Exception as err:
+                    print(f"Error: could not keep the timer running in the background ({err}). "
+                          "Countdown cancelled — nothing was executed.", file=sys.stderr)
+                    return 130
             print("Countdown cancelled — nothing was executed.", file=sys.stderr)
             return 130
         if sys.stdout.isatty() and not args.quiet and not args.json:

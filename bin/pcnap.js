@@ -10,6 +10,11 @@ class UsageError extends Error {}
 
 const CONFIRM_ACTIONS = new Set(['shutdown', 'reboot', 'halt', 'suspend', 'hibernate', 'hybrid-sleep', 'logoff']);
 
+// Ctrl-C during an explicit --countdown for these actions does not cancel
+// the timer: the remaining time is handed to the OS scheduler and shutpc
+// exits, so the timer still fires (cancel later with `shutpc abort`).
+const DETACH_ON_INTERRUPT = new Set(['shutdown', 'reboot', 'halt']);
+
 const HELP = `
 shutpc ${version} — shutdown, reboot, sleep & more from the terminal (Linux, macOS, Windows)
 
@@ -55,14 +60,19 @@ Time (smart conversion — every form means the same thing):
   Units: s sec m min h hr d w   ·   A bare action with "now" or no time runs immediately.
 
 Countdown & format:
-  --countdown                       shutpc stays open, shows a live ticking-clock
-                                      countdown, then runs the action at zero
-                                      (closing the terminal or Ctrl-C cancels).
-                                      This is now the default in a terminal for
-                                      delayed actions; use --no-countdown (alias
-                                      --detach) to hand the timer to the OS and
-                                      exit at once instead. Ticking displays
-                                      default to the clock format (see --format).
+  --countdown                       opt-in foreground mode: stay open with a
+                                      live ticking-clock countdown, then act
+                                      at zero (closing the terminal cancels).
+                                      By default shutpc hands the timer to
+                                      the OS and exits at once — like running
+                                      a normal command. Ctrl-C during a
+                                      shutdown/reboot/halt countdown keeps the
+                                      timer: it hands it to the OS and exits
+                                      (cancel later with: shutpc abort). For
+                                      other actions Ctrl-C cancels. Ticking
+                                      displays default to clock (see --format).
+                                      --no-countdown/--detach selects the
+                                      default mode explicitly.
   --format <fmt> | --fmt <fmt>      how durations are shown, e.g.:
                                       human (default)  1h 30m
                                       clock            01:30:00 (remaining)
@@ -544,20 +554,9 @@ async function main(argv = process.argv.slice(2)) {
       return 2;
     }
 
-    // Countdown is the default in a terminal for delayed actions: stay open
-    // with a live ticking clock, then act at zero. Scripts (non-TTY, --json,
-    // --quiet) and `--no-countdown`/`--detach` keep the native OS schedule.
-    if (
-      args.countdown === undefined &&
-      delaySec > 0 &&
-      action !== 'awake' &&
-      !args.json &&
-      !args.quiet &&
-      process.stdout.isTTY &&
-      process.stdin.isTTY
-    ) {
-      args.countdown = true;
-    }
+    // Countdown mode is opt-in (--countdown only). By default the timer is
+    // handed to the OS scheduler and shutpc exits like a normal command.
+    // args.countdown is tri-state so --no-countdown/--detach stay accepted.
     // Ticking displays default to the clock format; the plan header and
     // --json report keep the canonical format the user asked for (human).
     const tickFormat = args.format !== undefined ? format : 'clock';
@@ -689,6 +688,7 @@ async function main(argv = process.argv.slice(2)) {
       return info.available ? 0 : 1;
     }
 
+    let userChoseNoSudo = false;
     const needsConfirm =
       CONFIRM_ACTIONS.has(action) && !args.yes && !args.dryRun && Boolean(plan.argv);
     if (needsConfirm) {
@@ -711,6 +711,7 @@ async function main(argv = process.argv.slice(2)) {
           .trim()
           .toLowerCase();
         if (choice === 'user' || choice === 'no' || choice === 'n') {
+          userChoseNoSudo = true;
           plan = pcnap.buildPlan(action, { ...buildOpts, delaySec: effectiveDelay, sudoMode: 'never' });
           if (args.countdown) immediatePlan = plan;
           console.log('Running without sudo — watch for the system authentication prompt.');
@@ -739,7 +740,8 @@ async function main(argv = process.argv.slice(2)) {
             if (args.quiet || args.json || remaining === lastShown) return;
             lastShown = remaining;
             if (process.stdout.isTTY) {
-              process.stdout.write(`\r\x1b[K⏳ ${rendered} left — ${action} at ${pcnap.formatClock(target)} (Ctrl-C cancels)`);
+              const hint = DETACH_ON_INTERRUPT.has(action) ? 'Ctrl-C keeps timer running' : 'Ctrl-C cancels';
+              process.stdout.write(`\r\x1b[K⏳ ${rendered} left — ${action} at ${pcnap.formatClock(target)} (${hint})`);
             } else {
               console.log(`⏳ ${rendered} left — ${action} at ${pcnap.formatClock(target)}`);
             }
@@ -749,6 +751,30 @@ async function main(argv = process.argv.slice(2)) {
         process.removeListener('SIGINT', onSigint);
         if (process.stdout.isTTY && !args.json) process.stdout.write('\n');
         if (err && err.code === 'PCNAP_COUNTDOWN_CANCELLED') {
+          if (DETACH_ON_INTERRUPT.has(action)) {
+            // Ctrl-C keeps the timer: hand the remaining time to the OS
+            // scheduler and exit — the shutdown/reboot still fires.
+            try {
+              const nativeDelay = Math.max(1, lastShown ?? delaySec);
+              const nativePlan = pcnap.buildPlan(action, {
+                ...buildOpts,
+                delaySec: nativeDelay,
+                sudoMode: userChoseNoSudo || (capability && capability.level === 'yes') ? 'never' : args.sudoMode,
+              });
+              const result = pcnap.runPlan(nativePlan);
+              if (result.status !== 0) {
+                console.error(`Command failed with exit code ${result.status}: ${nativePlan.displayCommand}`);
+                return result.status || 1;
+              }
+              if (!args.quiet && !args.json) {
+                console.log(`⏳ Timer continues in background — ${action} in ${pcnap.formatDuration(nativeDelay)} (at ${pcnap.formatClock(new Date(Date.now() + nativeDelay * 1000))}). Check with: shutpc timer · Cancel with: shutpc abort`);
+              }
+              return 0;
+            } catch (nativeErr) {
+              console.error(`Error: could not keep the timer running in the background (${nativeErr.message}). Countdown cancelled — nothing was executed.`);
+              return 130;
+            }
+          }
           console.error('Countdown cancelled — nothing was executed.');
           return 130;
         }
@@ -886,4 +912,4 @@ if (require.main === module) {
     });
 }
 
-module.exports = { main, parseArgs, route, HELP };
+module.exports = { main, parseArgs, route, HELP, DETACH_ON_INTERRUPT };
