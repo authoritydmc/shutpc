@@ -1,8 +1,8 @@
 class Shutpc < Formula
   desc "Schedule shutdown, reboot, sleep, hibernate or keep-awake from the terminal"
   homepage "https://github.com/authoritydmc/shutpc"
-  url "https://github.com/authoritydmc/shutpc/archive/refs/tags/v0.3.4.tar.gz"
-  sha256 "e6ac6c6f483cbae1cd6b01468fcad4ebb1fd7378f4ea769b9e1b0ac06e9e4dcd"
+  url "https://github.com/authoritydmc/shutpc/archive/refs/tags/v0.3.5.tar.gz"
+  sha256 "9f90d72fa3992c0dcee5c89e1538d4711acee571b47751b45b39254d7b1629ad"
   license "MIT"
 
   depends_on "rust" => :build
