@@ -122,6 +122,11 @@ instead sets a shutdown timer (e.g.
 Bare
 .B shutpc
 prints this status by default whenever a timer is already active.
+With
+.BR \-\-countdown ,
+.B status
+watches the scheduled timer tick down live until it fires; Ctrl\-C stops
+watching only and does not affect the timer itself.
 .TP
 .B doctor
 Diagnose this machine: platform, Node version, root/sudo status, whether
@@ -250,6 +255,11 @@ on Linux and macOS. Default: automatic (see
 .TP
 .B \-q, \-\-quiet
 Suppress plan, countdown and status chatter (errors still print).
+.TP
+.B \-\-no\-color
+Disable ANSI colors (also automatic when output is piped or
+.BR NO_COLOR
+is set).
 .TP
 .B \-\-no\-update\-check
 Never check for a newer shutpc release (the check otherwise runs every

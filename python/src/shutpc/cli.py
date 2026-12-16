@@ -31,6 +31,17 @@ CONFIRM_ACTIONS = {"shutdown", "reboot", "halt", "suspend", "hibernate", "hybrid
 # the timer: the remaining time is handed to the OS scheduler and shutpc
 # exits, so the timer still fires (cancel later with `shutpc abort`).
 DETACH_ON_INTERRUPT_ACTIONS = {"shutdown", "reboot", "halt"}
+
+ANSI = {"reset": "\x1b[0m", "bold": "\x1b[1m", "dim": "\x1b[2m", "red": "\x1b[31m",
+        "green": "\x1b[32m", "yellow": "\x1b[33m", "cyan": "\x1b[36m"}
+
+
+def _paint(text, code, enabled):
+    return f"{code}{text}{ANSI['reset']}" if enabled else text
+
+
+def _color_enabled(args, is_tty):
+    return not getattr(args, "no_color", False) and not os.environ.get("NO_COLOR") and bool(is_tty)
 SHELLS = ["bash", "zsh", "fish", "powershell"]
 
 MENU = [
@@ -75,7 +86,8 @@ Actions:
   abort | cancel                   cancel a scheduled shutdown
   status | timer                   show the scheduled shutdown/reboot the OS
                                        knows about (bare "shutpc" does this too
-                                       when a timer is already active)
+                                       when a timer is already active);
+                                       --countdown watches it tick down live
 
 Time (smart conversion — every form means the same thing):
   --in 90m          --in 90            --in 1.5h       --in "1h 30m"
@@ -119,6 +131,8 @@ Options:
   --json                            machine-readable JSON output (for scripts)
       --no-update-check             never check for a newer shutpc release
                                       (also: SHUTPC_NO_UPDATE_CHECK=1)
+      --no-color                    disable ANSI colors (auto-off when piped
+                                      or $NO_COLOR is set)
   -m, --message <text>              message shown by the OS at shutdown
   -f, --force                       force apps closed (Windows /f)
       --after <time>                alias for --in
@@ -145,6 +159,7 @@ Examples:
   shutpc doctor                                     # can this machine do everything?
   shutpc abort                                      # cancel a scheduled shutdown
   shutpc timer                                      # is anything scheduled? (alias: status)
+  shutpc timer --countdown                          # watch the active timer tick live (Ctrl-C stops watching only)
   shutpc timer 45m                                  # set a shutdown timer (same as: shutpc 45m)
 
 Safety: without --yes shutpc asks before power actions. --dry-run runs nothing.
@@ -176,7 +191,7 @@ def parse_args(argv):
         positional=[], in_value=None, at_value=None, delay_value=None, message="",
         force=False, yes=False, dry_run=False, countdown=None, format=None,  # countdown: None = auto
         sudo_mode="auto", quiet=False, verbose=False, json=False, help=False, version=False,
-        no_update_check=False,
+        no_update_check=False, no_color=False,
     )
     i = 0
     argv = list(argv)
@@ -214,6 +229,8 @@ def parse_args(argv):
             args.json = True
         elif token == "--no-update-check":
             args.no_update_check = True
+        elif token == "--no-color":
+            args.no_color = True
         elif token in ("-q", "--quiet"):
             args.quiet = True
         elif token in ("-v", "--verbose"):
@@ -360,7 +377,8 @@ def run_doctor(args) -> int:
     if args.json:
         print(json.dumps(report, indent=2))
         return 0 if report["ok"] else 1
-    print(f"shutpc doctor — {report['platform']}/{report['arch']}, Python {report['python']}, shutpc {report['version']}")
+    col = _color_enabled(args, sys.stdout.isatty())
+    print(_paint(f"shutpc doctor — {report['platform']}/{report['arch']}, Python {report['python']}, shutpc {report['version']}", ANSI["bold"], col))
     if not report["supported"]:
         print(f'✗ Unsupported platform "{report["platform"]}". shutpc supports Linux, macOS and Windows.', file=sys.stderr)
         return 1
@@ -374,16 +392,18 @@ def run_doctor(args) -> int:
         print("  macOS: shutdown-class actions always require sudo.")
     for tool in report["tools"]:
         status = tool["path"] if tool["found"] else f"NOT FOUND — {tool['purpose']}"
-        print(f"  {'✓' if tool['found'] else '✗'} {tool['name']:<16} {status}")
-    print("✓ This machine can run shutpc actions." if report["ok"]
-          else "✗ Some tools are missing (see above) — affected actions will fail with a clear error.")
+        print(f"  {_paint('✓' if tool['found'] else '✗', ANSI['green'] if tool['found'] else ANSI['red'], col)} {tool['name']:<16} {status}")
+    print(_paint("✓ This machine can run shutpc actions." if report["ok"]
+          else "✗ Some tools are missing (see above) — affected actions will fail with a clear error.",
+          ANSI["green"] if report["ok"] else ANSI["red"], col))
     return 0 if report["ok"] else 1
 
 
 def interactive(args) -> str:
-    print("shutpc — what do you want to do?")
+    col = _color_enabled(args, sys.stdout.isatty())
+    print(_paint("shutpc — what do you want to do?", ANSI["bold"], col))
     for idx, (name, desc) in enumerate(MENU, 1):
-        print(f"  {idx}) {name:<14} {desc}")
+        print(f"  {_paint(f'{idx})', ANSI['cyan'], col)} {name:<14} {desc}")
     try:
         choice = input("Choose a number or type an action: ").strip()
         if choice.isdigit():
@@ -478,7 +498,7 @@ def main(argv=None) -> int:
     if action in ("abort", "status") and (args.in_value is not None or args.at_value is not None or args.delay_value is not None):
         print(f'Error: "{action}" does not take a time (--in/--at/--delay).', file=sys.stderr)
         return 2
-    if args.countdown and action in ("abort", "status"):
+    if args.countdown and action == "abort":
         print(f'Error: --countdown does not apply to "{action}".', file=sys.stderr)
         return 2
 
@@ -540,11 +560,13 @@ def main(argv=None) -> int:
     def print_json(**extra):
         print(json.dumps(make_report(**extra)))
 
+    col_out = _color_enabled(args, sys.stdout.isatty())
+
     # Real status/timer reports are one-liners — skip the plan header
     # (command/note chatter) unless --dry-run previews it or --verbose asks.
     if not args.quiet and not args.json and not (action == "status" and not args.dry_run and not args.verbose):
         if args.dry_run:
-            print("🧪 Dry run — nothing will be executed.")
+            print(_paint("🧪 Dry run — nothing will be executed.", ANSI["yellow"], col_out))
         if action == "awake":
             when = (f" — keep awake for {formatted_delay}"
                     + (f' (from "{raw_input}")' if raw_input is not None else "")
@@ -555,12 +577,12 @@ def main(argv=None) -> int:
                     + f" · at {format_clock(target)}")
         else:
             when = ""
-        print(f"{'🛑' if action == 'shutdown' else '▶'} {action}{when}")
+        print(_paint(f"{'🛑' if action == 'shutdown' else '▶'} {action}{when}", ANSI["bold"], col_out))
         if args.countdown or (action == "awake" and delay_sec > 0 and sys.stdout.isatty()):
             if action == "awake":
-                print(f"⏳ Countdown: shutpc stays running ({tick_delay} left), keeping this machine awake until then.")
+                print(_paint(f"⏳ Countdown: shutpc stays running ({tick_delay} left), keeping this machine awake until then.", ANSI["cyan"], col_out))
             else:
-                print(f"⏳ Countdown: shutpc stays running ({tick_delay} left), then executes at zero.")
+                print(_paint(f"⏳ Countdown: shutpc stays running ({tick_delay} left), then executes at zero.", ANSI["cyan"], col_out))
             cmd = (immediate_plan or plan)["display_command"]
             print(f"   Command: {cmd if cmd else '(informational — see note)'}")
         elif plan["display_command"]:
@@ -573,9 +595,9 @@ def main(argv=None) -> int:
             print(f"   Note: {plan['note']}")
         if not args.countdown and delay_sec > 0 and not args.dry_run:
             if action in ("shutdown", "reboot", "halt"):
-                print("   Check anytime with: shutpc timer · Cancel anytime with: shutpc abort")
+                print(_paint("   Check anytime with: shutpc timer · Cancel anytime with: shutpc abort", ANSI["dim"], col_out))
             else:
-                print("   Check anytime with: shutpc timer")
+                print(_paint("   Check anytime with: shutpc timer", ANSI["dim"], col_out))
 
     if args.countdown and args.dry_run:
         if args.json:
@@ -587,12 +609,52 @@ def main(argv=None) -> int:
 
     if action == "status" and not args.dry_run:
         info = get_status(platform=plan["platform"])
+        if args.countdown and info["scheduled"] and info["scheduled"].get("target") \
+                and not args.json and not args.quiet:
+            # Live watch of an already-scheduled timer: observe only — Ctrl-C
+            # stops watching, the scheduled timer itself is unaffected.
+            target_epoch = info["scheduled"]["targetEpochSec"]
+            target_dt = datetime.fromtimestamp(target_epoch)
+            stopped = False
+            last_remaining = None
+            try:
+                while not stopped:
+                    remaining = max(0, int(round(target_epoch - time.time())))
+                    if remaining != last_remaining:
+                        last_remaining = remaining
+                        rendered = format_countdown(remaining, target_dt, tick_fmt)
+                        line = (f"⏳ {rendered} left — {info['scheduled']['action']} at "
+                                f"{format_clock(target_dt)} (Ctrl-C stops watching; timer unaffected)")
+                        if sys.stdout.isatty():
+                            sys.stdout.write(f"\r\x1b[K{_paint(line, ANSI['cyan'], col_out)}")
+                            sys.stdout.flush()
+                        else:
+                            print(line)
+                    if remaining == 0:
+                        break
+                    time.sleep(0.2)
+            except KeyboardInterrupt:
+                stopped = True
+            if sys.stdout.isatty() and not args.json:
+                print()
+            if stopped:
+                print("Watching stopped — the scheduled timer is unaffected. Cancel anytime with: shutpc abort")
+                return 130
+            print(_paint(f"⏰ {info['scheduled']['action']} time reached.", ANSI["bold"] + ANSI["yellow"], col_out))
+            return 0
         if args.json:
             print_json(executed=True, status=0 if info["available"] else 1,
                        scheduled=info["scheduled"], timers=info["timers"])
         elif not args.quiet:
             for line in info["lines"]:
-                print(line)
+                if line.startswith("⏰"):
+                    print(_paint(line, ANSI["bold"] + ANSI["yellow"], col_out))
+                elif line.startswith("   "):
+                    print(_paint(line, ANSI["dim"], col_out))
+                elif line.startswith("No shutdown"):
+                    print(_paint(line, ANSI["green"], col_out))
+                else:
+                    print(line)
             if not info["available"]:
                 print(f'Error: could not determine the scheduled shutdown state on {plan["platform"]}.', file=sys.stderr)
         return 0 if info["available"] else 1
@@ -749,21 +811,22 @@ def main(argv=None) -> int:
         print_json(executed=not args.dry_run, status=0)
     elif not args.quiet:
         if args.dry_run:
-            print("Dry run only — nothing was executed. Remove --dry-run to run it for real.")
+            done_line = "Dry run only — nothing was executed. Remove --dry-run to run it for real."
         elif action == "abort":
-            print("Abort requested.")
+            done_line = "Abort requested."
         elif action == "status":
-            print("Done.")
+            done_line = "Done."
         elif action == "awake":
-            print(f"Done — awake hold finished ({formatted_delay})." if delay_sec > 0 else "Done — awake released.")
+            done_line = f"Done — awake hold finished ({formatted_delay})." if delay_sec > 0 else "Done — awake released."
         elif args.countdown:
-            print(f"Done — executed: {plan['display_command']}")
+            done_line = f"Done — executed: {plan['display_command']}"
         elif delay_sec > 0:
             suffix = (" Check with: shutpc timer · Cancel with: shutpc abort"
                       if action in ("shutdown", "reboot", "halt") else " Check with: shutpc timer")
-            print(f"Done — {action} scheduled in {formatted_delay} (at {format_clock(target)}).{suffix}")
+            done_line = f"Done — {action} scheduled in {formatted_delay} (at {format_clock(target)}).{suffix}"
         else:
-            print(f"Done — executed: {plan['display_command']}")
+            done_line = f"Done — executed: {plan['display_command']}"
+        print(_paint(done_line, ANSI["green"], col_out))
     return 0
 
 

@@ -4,6 +4,23 @@ All notable changes to shutpc are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.6] - 2026-12-16
+
+### Added
+
+- `shutpc timer --countdown` watches an already-scheduled timer tick
+  down live until it fires; Ctrl-C stops watching only and never affects
+  the timer itself.
+- Colored terminal UI across all three builds (bold plan header, cyan
+  countdowns, green confirmations, dim hints, colored doctor/menu) with
+  `--no-color` opt-out and automatic disabling when piped or when
+  `$NO_COLOR` is set.
+
+### Changed
+
+- Status output now also shows the source (logind) and the live-watch
+  hint (`Watch live: shutpc timer --countdown`).
+
 ## [0.3.5] - 2026-12-16
 
 ### Changed

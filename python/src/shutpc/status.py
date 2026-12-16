@@ -107,6 +107,7 @@ def _linux_status(run, now_epoch):
             f"⏰ {scheduled['action']} scheduled for {format_clock(target_dt, now_dt)}"
             f" (in {format_duration(scheduled['inSec'])}) — cancel with: shutpc abort"
         )
+        lines.append(f"   Source: {scheduled['source']} · Watch live: shutpc timer --countdown")
     elif scheduled:
         lines.append(f"⏰ {scheduled.get('raw') or scheduled['action'] + ' is scheduled'}")
     elif available:

@@ -157,6 +157,7 @@ class TestStatus(unittest.TestCase):
         self.assertEqual(info["scheduled"]["inSec"], 2700)
         self.assertTrue(has_active_timer(info))
         self.assertIn("shutdown scheduled for", info["lines"][0])
+        self.assertIn("Watch live: shutpc timer --countdown", info["lines"][1])
 
     def test_linux_status_none_scheduled(self):
         info = get_status(platform="linux", now_epoch=1797366207.0, runner=self._fake({
@@ -293,6 +294,11 @@ class TestCli(unittest.TestCase):
         r = run_cli("timer", "90m", "--dry-run", "--no-sudo")
         self.assertEqual(r.returncode, 0, r.stderr)
         self.assertIn("shutdown — in 1h 30m", r.stdout)
+        # status --countdown is a watch mode now (not a usage error)
+        r = run_cli("status", "--countdown", "--dry-run", "--no-sudo")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        from shutpc.cli import parse_args
+        self.assertTrue(parse_args(["--no-color"]).no_color)
 
     def test_ctrl_c_keeps_shutdown_timers_but_cancels_others(self):
         from shutpc.cli import DETACH_ON_INTERRUPT_ACTIONS

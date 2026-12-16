@@ -13,7 +13,7 @@ FLAGS = [
     "--format", "--fmt", "--countdown-format", "--countdown",
     "--dry-run", "--yes", "--force", "--no-sudo", "--sudo",
     "--quiet", "--verbose", "--json", "--help", "--version",
-    "--no-countdown", "--detach", "--no-update-check",
+    "--no-countdown", "--detach", "--no-update-check", "--no-color",
 ]
 
 

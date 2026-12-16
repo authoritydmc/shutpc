@@ -83,6 +83,9 @@ fn timer_alias_shows_status_and_sets_timer() {
     let (code, out, err) = run(&["timer", "90m", "--dry-run", "--no-sudo"]);
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("shutdown — in 1h 30m"), "{out}");
+    // status --countdown is a watch mode now (not a usage error)
+    let (code, _, err) = run(&["status", "--countdown", "--dry-run", "--no-sudo"]);
+    assert_eq!(code, 0, "{err}");
 }
 
 #[cfg(unix)]

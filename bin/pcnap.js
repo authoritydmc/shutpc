@@ -15,6 +15,14 @@ const CONFIRM_ACTIONS = new Set(['shutdown', 'reboot', 'halt', 'suspend', 'hiber
 // exits, so the timer still fires (cancel later with `shutpc abort`).
 const DETACH_ON_INTERRUPT = new Set(['shutdown', 'reboot', 'halt']);
 
+const ANSI = { reset: '\x1b[0m', bold: '\x1b[1m', dim: '\x1b[2m', red: '\x1b[31m', green: '\x1b[32m', yellow: '\x1b[33m', cyan: '\x1b[36m' };
+function paint(text, code, enabled) {
+  return enabled ? `${code}${text}${ANSI.reset}` : text;
+}
+function colorEnabled(args, isTty) {
+  return !(args && args.noColor) && !process.env.NO_COLOR && Boolean(isTty);
+}
+
 const HELP = `
 shutpc ${version} — shutdown, reboot, sleep & more from the terminal (Linux, macOS, Windows)
 
@@ -49,7 +57,8 @@ Actions:
   abort | cancel                   cancel a scheduled shutdown
   status | timer                   show the scheduled shutdown/reboot the OS
                                        knows about (bare "shutpc" does this too
-                                       when a timer is already active)
+                                       when a timer is already active);
+                                       --countdown watches it tick down live
 
 Time (smart conversion — every form means the same thing):
   --in 90m          --in 90            --in 1.5h       --in "1h 30m"
@@ -91,6 +100,8 @@ Options:
   --json                            machine-readable JSON output (for scripts)
       --no-update-check             never check for a newer shutpc release
                                       (also: SHUTPC_NO_UPDATE_CHECK=1)
+      --no-color                    disable ANSI colors (auto-off when piped
+                                      or $NO_COLOR is set)
   -m, --message <text>              message shown by the OS at shutdown
   -f, --force                       force apps closed (Windows /f)
       --after <time>                alias for --in
@@ -116,6 +127,7 @@ Examples:
   shutpc doctor                                     # can this machine do everything?
   shutpc abort                                      # cancel a scheduled shutdown
   shutpc timer                                      # is anything scheduled? (alias: status)
+  shutpc timer --countdown                          # watch the active timer tick live (Ctrl-C stops watching only)
   shutpc timer 45m                                  # set a shutdown timer (same as: shutpc 45m)
 
 Safety: without --yes shutpc asks before power actions. --dry-run runs nothing.
@@ -171,6 +183,7 @@ function parseArgs(argv) {
     verbose: false,
     json: false,
     noUpdateCheck: false,
+    noColor: false,
     help: false,
     version: false,
   };
@@ -233,6 +246,9 @@ function parseArgs(argv) {
         break;
       case '--no-update-check':
         args.noUpdateCheck = true;
+        break;
+      case '--no-color':
+        args.noColor = true;
         break;
       case '-q':
       case '--quiet':
@@ -398,12 +414,13 @@ function route(args) {
 }
 
 function runDoctor(args) {
+  const col = colorEnabled(args, process.stdout.isTTY);
   const report = pcnap.diagnose();
   if (args.json) {
     console.log(JSON.stringify(report, null, 2));
     return report.ok ? 0 : 1;
   }
-  console.log(`shutpc doctor — ${report.platform}/${report.arch}, Node ${report.node}, shutpc ${report.version}`);
+  console.log(paint(`shutpc doctor — ${report.platform}/${report.arch}, Node ${report.node}, shutpc ${report.version}`, ANSI.bold, col));
   if (!report.supported) {
     console.error(`✗ Unsupported platform "${report.platform}". shutpc supports Linux, macOS and Windows.`);
     return 1;
@@ -418,15 +435,16 @@ function runDoctor(args) {
     console.log('  macOS: shutdown-class actions always require sudo.');
   }
   for (const tool of report.tools) {
-    console.log(`  ${tool.found ? '✓' : '✗'} ${tool.name.padEnd(12)} ${tool.found ? tool.path : 'NOT FOUND — ' + tool.purpose}`);
+    console.log(`  ${paint(tool.found ? '✓' : '✗', tool.found ? ANSI.green : ANSI.red, col)} ${tool.name.padEnd(12)} ${tool.found ? tool.path : 'NOT FOUND — ' + tool.purpose}`);
   }
-  console.log(report.ok ? '✓ This machine can run shutpc actions.' : '✗ Some tools are missing (see above) — affected actions will fail with a clear error.');
+  console.log(paint(report.ok ? '✓ This machine can run shutpc actions.' : '✗ Some tools are missing (see above) — affected actions will fail with a clear error.', report.ok ? ANSI.green : ANSI.red, col));
   return report.ok ? 0 : 1;
 }
 
 async function interactive(rl, args) {
-  console.log('shutpc — what do you want to do?');
-  MENU.forEach(([name, desc], idx) => console.log(`  ${idx + 1}) ${name.padEnd(14)} ${desc}`));
+  const col = colorEnabled(args, process.stdout.isTTY);
+  console.log(paint('shutpc — what do you want to do?', ANSI.bold, col));
+  MENU.forEach(([name, desc], idx) => console.log(`  ${paint(`${idx + 1})`, ANSI.cyan, col)} ${name.padEnd(14)} ${desc}`));
   const choice = (await rl.question('Choose a number or type an action: ')).trim();
   let action;
   if (/^\d+$/.test(choice)) {
@@ -534,7 +552,7 @@ async function main(argv = process.argv.slice(2)) {
       console.error(`Error: "${action}" does not take a time (--in/--at/--delay).`);
       return 2;
     }
-    if (args.countdown && (action === 'abort' || action === 'status')) {
+    if (args.countdown && action === 'abort') {
       console.error(`Error: --countdown does not apply to "${action}".`);
       return 2;
     }
@@ -619,10 +637,12 @@ async function main(argv = process.argv.slice(2)) {
     });
     const printJson = (extra) => console.log(JSON.stringify(makeReport(extra)));
 
+    const colOut = colorEnabled(args, process.stdout.isTTY);
+
     // Real status/timer reports are one-liners — skip the plan header
     // (command/note chatter) unless --dry-run previews it or --verbose asks.
     if (!args.quiet && !args.json && !(action === 'status' && !args.dryRun && !args.verbose)) {
-      if (args.dryRun) console.log('🧪 Dry run — nothing will be executed.');
+      if (args.dryRun) console.log(paint('🧪 Dry run — nothing will be executed.', ANSI.yellow, colOut));
       const when =
         action === 'awake'
           ? delaySec > 0
@@ -631,13 +651,14 @@ async function main(argv = process.argv.slice(2)) {
           : delaySec > 0
             ? ` — in ${formattedDelay}` + (rawInput !== undefined ? ` (from "${rawInput}")` : '') + ` · at ${pcnap.formatClock(target)}`
             : '';
-      console.log(`${action === 'shutdown' ? '🛑' : '▶'} ${action}${when}`);
+      console.log(paint(`${action === 'shutdown' ? '🛑' : '▶'} ${action}${when}`, ANSI.bold, colOut));
       if (args.countdown || (action === 'awake' && delaySec > 0 && process.stdout.isTTY)) {
-        console.log(
+        console.log(paint(
           action === 'awake'
             ? `⏳ Countdown: shutpc stays running (${countdownNow} left), keeping this machine awake until then.`
-            : `⏳ Countdown: shutpc stays running (${countdownNow} left), then executes at zero.`
-        );
+            : `⏳ Countdown: shutpc stays running (${countdownNow} left), then executes at zero.`,
+          ANSI.cyan, colOut
+        ));
         console.log(`   Command: ${immediatePlan && immediatePlan.displayCommand ? immediatePlan.displayCommand : plan.displayCommand || '(informational — see note)'}`);
       } else if (plan.displayCommand) {
         console.log(`   Command: ${plan.displayCommand}`);
@@ -652,11 +673,12 @@ async function main(argv = process.argv.slice(2)) {
       }
       if (plan.note) console.log(`   Note: ${plan.note}`);
       if (!args.countdown && delaySec > 0 && !args.dryRun) {
-        console.log(
+        console.log(paint(
           ['shutdown', 'reboot', 'halt'].includes(action)
             ? '   Check anytime with: shutpc timer · Cancel anytime with: shutpc abort'
-            : '   Check anytime with: shutpc timer'
-        );
+            : '   Check anytime with: shutpc timer',
+          ANSI.dim, colOut
+        ));
       }
     }
 
@@ -672,6 +694,38 @@ async function main(argv = process.argv.slice(2)) {
 
     if (action === 'status' && !args.dryRun) {
       const info = pcnap.getStatus({ platform: plan.platform });
+      if (args.countdown && info.scheduled && info.scheduled.target && !args.json && !args.quiet) {
+        // Live watch of an already-scheduled timer: observe only — Ctrl-C
+        // stops watching, the scheduled timer itself is unaffected.
+        const targetMs = info.scheduled.targetEpochSec * 1000;
+        let stopped = false;
+        const onStop = () => { stopped = true; };
+        process.on('SIGINT', onStop);
+        let lastRemaining = null;
+        try {
+          while (!stopped) {
+            const remaining = Math.max(0, Math.ceil((targetMs - Date.now()) / 1000));
+            if (remaining !== lastRemaining) {
+              lastRemaining = remaining;
+              const rendered = pcnap.formatCountdown(remaining, new Date(targetMs), tickFormat);
+              const line = `⏳ ${rendered} left — ${info.scheduled.action} at ${pcnap.formatClock(new Date(targetMs))} (Ctrl-C stops watching; timer unaffected)`;
+              if (process.stdout.isTTY) process.stdout.write(`\r\x1b[K${paint(line, ANSI.cyan, colOut)}`);
+              else console.log(line);
+            }
+            if (remaining === 0) break;
+            await new Promise((r) => setTimeout(r, 200));
+          }
+        } finally {
+          process.removeListener('SIGINT', onStop);
+        }
+        if (process.stdout.isTTY) process.stdout.write('\n');
+        if (stopped) {
+          console.log('Watching stopped — the scheduled timer is unaffected. Cancel anytime with: shutpc abort');
+          return 130;
+        }
+        console.log(paint(`⏰ ${info.scheduled.action} time reached.`, ANSI.bold + ANSI.yellow, colOut));
+        return 0;
+      }
       if (args.json) {
         printJson({
           executed: true,
@@ -680,7 +734,12 @@ async function main(argv = process.argv.slice(2)) {
           timers: info.timers,
         });
       } else if (!args.quiet) {
-        for (const line of info.lines) console.log(line);
+        for (const line of info.lines) {
+          if (line.startsWith('⏰')) console.log(paint(line, ANSI.bold + ANSI.yellow, colOut));
+          else if (line.startsWith('   ')) console.log(paint(line, ANSI.dim, colOut));
+          else if (line.startsWith('No shutdown')) console.log(paint(line, ANSI.green, colOut));
+          else console.log(line);
+        }
         if (!info.available) {
           console.error(`Error: could not determine the scheduled shutdown state on ${plan.platform}.`);
         }
@@ -876,24 +935,26 @@ async function main(argv = process.argv.slice(2)) {
     if (args.json) {
       printJson({ executed: !args.dryRun, status: 0 });
     } else if (!args.quiet) {
+      let doneLine;
       if (args.dryRun) {
-        console.log('Dry run only — nothing was executed. Remove --dry-run to run it for real.');
+        doneLine = 'Dry run only — nothing was executed. Remove --dry-run to run it for real.';
       } else if (action === 'abort') {
-        console.log('Abort requested.');
+        doneLine = 'Abort requested.';
       } else if (action === 'status') {
-        console.log('Done.');
+        doneLine = 'Done.';
       } else if (action === 'awake') {
-        console.log(delaySec > 0 ? `Done — awake hold finished (${formattedDelay}).` : 'Done — awake released.');
+        doneLine = delaySec > 0 ? `Done — awake hold finished (${formattedDelay}).` : 'Done — awake released.';
       } else if (args.countdown) {
-        console.log(`Done — executed: ${plan.displayCommand}`);
+        doneLine = `Done — executed: ${plan.displayCommand}`;
       } else if (delaySec > 0) {
         const suffix = ['shutdown', 'reboot', 'halt'].includes(action)
           ? ' Check with: shutpc timer · Cancel with: shutpc abort'
           : ' Check with: shutpc timer';
-        console.log(`Done — ${action} scheduled in ${formattedDelay} (at ${pcnap.formatClock(target)}).${suffix}`);
+        doneLine = `Done — ${action} scheduled in ${formattedDelay} (at ${pcnap.formatClock(target)}).${suffix}`;
       } else {
-        console.log(`Done — executed: ${plan.displayCommand}`);
+        doneLine = `Done — executed: ${plan.displayCommand}`;
       }
+      console.log(paint(doneLine, ANSI.green, colOut));
     }
     return 0;
   } finally {

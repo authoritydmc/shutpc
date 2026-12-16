@@ -61,6 +61,7 @@ pub const FLAGS: &[&str] = &[
     "--no-countdown",
     "--detach",
     "--no-update-check",
+    "--no-color",
 ];
 
 fn bash() -> String {

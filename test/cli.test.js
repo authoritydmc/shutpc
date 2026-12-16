@@ -65,6 +65,10 @@ test('countdown is tri-state: auto by default, --no-countdown/--detach opt out',
   assert.equal(parseArgs(['--countdown']).countdown, true);
   assert.equal(parseArgs(['--no-countdown']).countdown, false);
   assert.equal(parseArgs(['--detach']).countdown, false);
+  assert.equal(parseArgs(['--no-color']).noColor, true);
+  // status --countdown is a watch mode now (not a usage error); dry-run proves routing
+  const watch = run(['status', '--countdown', '--dry-run', '--no-sudo']);
+  assert.equal(watch.status, 0, watch.stderr);
 });
 
 test('Ctrl-C keeps shutdown timers running but cancels other countdowns', { skip: process.platform === 'win32' }, () => {

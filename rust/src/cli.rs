@@ -89,6 +89,26 @@ fn countdown_cancelled() -> bool {
     false
 }
 
+const ANSI_RESET: &str = "\x1b[0m";
+const ANSI_BOLD: &str = "\x1b[1m";
+const ANSI_DIM: &str = "\x1b[2m";
+const ANSI_RED: &str = "\x1b[31m";
+const ANSI_GREEN: &str = "\x1b[32m";
+const ANSI_YELLOW: &str = "\x1b[33m";
+const ANSI_CYAN: &str = "\x1b[36m";
+
+fn paint(text: &str, code: &str, enabled: bool) -> String {
+    if enabled {
+        format!("{code}{text}{ANSI_RESET}")
+    } else {
+        text.to_string()
+    }
+}
+
+fn color_enabled(no_color: bool, is_tty: bool) -> bool {
+    !no_color && std::env::var_os("NO_COLOR").is_none() && is_tty
+}
+
 fn help_text() -> String {
     format!(
         r#"shutpc {VERSION} — shutdown, reboot, sleep & more from the terminal (Linux, macOS, Windows)
@@ -124,7 +144,8 @@ Actions:
   abort | cancel                   cancel a scheduled shutdown
   status | timer                   show the scheduled shutdown/reboot the OS
                                        knows about (bare "shutpc" does this too
-                                       when a timer is already active)
+                                       when a timer is already active);
+                                       --countdown watches it tick down live
 
 Time (smart conversion — every form means the same thing):
   --in 90m          --in 90            --in 1.5h       --in "1h 30m"
@@ -168,6 +189,8 @@ Options:
   --json                            machine-readable JSON output (for scripts)
       --no-update-check             never check for a newer shutpc release
                                       (also: SHUTPC_NO_UPDATE_CHECK=1)
+      --no-color                    disable ANSI colors (auto-off when piped
+                                      or $NO_COLOR is set)
   -m, --message <text>              message shown by the OS at shutdown
   -f, --force                       force apps closed (Windows /f)
       --after <time>                alias for --in
@@ -194,6 +217,7 @@ Examples:
   shutpc doctor                                     # can this machine do everything?
   shutpc abort                                      # cancel a scheduled shutdown
   shutpc timer                                      # is anything scheduled? (alias: status)
+  shutpc timer --countdown                          # watch the active timer tick live (Ctrl-C stops watching only)
   shutpc timer 45m                                  # set a shutdown timer (same as: shutpc 45m)
 
 Safety: without --yes shutpc asks before power actions. --dry-run runs nothing.
@@ -221,6 +245,7 @@ struct Args {
     countdown: bool,
     no_countdown: bool,
     no_update_check: bool,
+    no_color: bool,
     format: Option<String>,
     sudo_mode: String,
     quiet: bool,
@@ -270,6 +295,7 @@ fn parse_args(argv: &[String]) -> Result<Args, String> {
             "--no-countdown" | "--detach" => args.no_countdown = true,
             "--json" => args.json = true,
             "--no-update-check" => args.no_update_check = true,
+            "--no-color" => args.no_color = true,
             "-q" | "--quiet" => args.quiet = true,
             "-v" | "--verbose" => args.verbose = true,
             "--no-sudo" => args.sudo_mode = "never".into(),
@@ -443,9 +469,18 @@ fn prompt(text: &str) -> String {
 }
 
 fn interactive(args: &mut Args) -> Result<String, String> {
-    println!("shutpc — what do you want to do?");
+    let col = color_enabled(args.no_color, std::io::stdout().is_terminal());
+    println!(
+        "{}",
+        paint("shutpc — what do you want to do?", ANSI_BOLD, col)
+    );
     for (idx, (name, desc)) in MENU.iter().enumerate() {
-        println!("  {}) {:<14} {}", idx + 1, name, desc);
+        println!(
+            "  {} {:<14} {}",
+            paint(&format!("{})", idx + 1), ANSI_CYAN, col),
+            name,
+            desc
+        );
     }
     let choice = prompt("Choose a number or type an action: ");
     let action = if let Ok(n) = choice.parse::<usize>() {
@@ -476,16 +511,24 @@ fn interactive(args: &mut Args) -> Result<String, String> {
 }
 
 fn run_doctor(args: &Args) -> i32 {
+    let col = color_enabled(args.no_color, std::io::stdout().is_terminal());
     let report = diagnose();
     if args.json {
         println!("{}", report_to_json(&report));
         return if report.ok { 0 } else { 1 };
     }
     println!(
-        "shutpc doctor — {}/{}, shutpc {}",
-        report.platform,
-        std::env::consts::ARCH,
-        VERSION
+        "{}",
+        paint(
+            &format!(
+                "shutpc doctor — {}/{}, shutpc {}",
+                report.platform,
+                std::env::consts::ARCH,
+                VERSION
+            ),
+            ANSI_BOLD,
+            col
+        )
     );
     if !report.supported {
         eprintln!(
@@ -510,17 +553,18 @@ fn run_doctor(args: &Args) -> i32 {
     }
     for tool in &report.tools {
         match &tool.path {
-            Some(p) => println!("  ✓ {:<16} {}", tool.name, p),
-            None => println!("  ✗ {:<16} NOT FOUND — {}", tool.name, tool.purpose),
+            Some(p) => println!("  {} {:<16} {}", paint("✓", ANSI_GREEN, col), tool.name, p),
+            None => println!("  {} {:<16} NOT FOUND — {}", paint("✗", ANSI_RED, col), tool.name, tool.purpose),
         }
     }
+    let verdict = if report.ok {
+        "✓ This machine can run shutpc actions."
+    } else {
+        "✗ Some tools are missing (see above) — affected actions will fail with a clear error."
+    };
     println!(
         "{}",
-        if report.ok {
-            "✓ This machine can run shutpc actions."
-        } else {
-            "✗ Some tools are missing (see above) — affected actions will fail with a clear error."
-        }
+        paint(verdict, if report.ok { ANSI_GREEN } else { ANSI_RED }, col)
     );
     if report.ok {
         0
@@ -670,7 +714,7 @@ pub fn main(argv: Vec<String>) -> i32 {
         eprintln!("Error: \"{action}\" does not take a time (--in/--at/--delay).");
         return 2;
     }
-    if args.countdown && (action == "abort" || action == "status") {
+    if args.countdown && action == "abort" {
         eprintln!("Error: --countdown does not apply to \"{action}\".");
         return 2;
     }
@@ -815,11 +859,13 @@ pub fn main(argv: Vec<String>) -> i32 {
             format!("{{{}}}", fields.join(","))
         };
 
+    let col_out = color_enabled(args.no_color, std::io::stdout().is_terminal());
+
     // Real status/timer reports are one-liners — skip the plan header
     // (command/note chatter) unless --dry-run previews it or --verbose asks.
     if !args.quiet && !args.json && !(action == "status" && !args.dry_run && !args.verbose) {
         if args.dry_run {
-            println!("🧪 Dry run — nothing will be executed.");
+            println!("{}", paint("🧪 Dry run — nothing will be executed.", ANSI_YELLOW, col_out));
         }
         let when = if action == "awake" {
             if delay_sec > 0 {
@@ -847,15 +893,22 @@ pub fn main(argv: Vec<String>) -> i32 {
             String::new()
         };
         println!(
-            "{} {action}{when}",
-            if action == "shutdown" { "🛑" } else { "▶" }
+            "{}",
+            paint(
+                &format!(
+                    "{} {action}{when}",
+                    if action == "shutdown" { "🛑" } else { "▶" }
+                ),
+                ANSI_BOLD,
+                col_out
+            )
         );
         if args.countdown || (action == "awake" && delay_sec > 0 && std::io::stdout().is_terminal())
         {
             if action == "awake" {
-                println!("⏳ Countdown: shutpc stays running ({tick_delay} left), keeping this machine awake until then.");
+                println!("{}", paint(&format!("⏳ Countdown: shutpc stays running ({tick_delay} left), keeping this machine awake until then."), ANSI_CYAN, col_out));
             } else {
-                println!("⏳ Countdown: shutpc stays running ({tick_delay} left), then executes at zero.");
+                println!("{}", paint(&format!("⏳ Countdown: shutpc stays running ({tick_delay} left), then executes at zero."), ANSI_CYAN, col_out));
             }
             println!(
                 "   Command: {}",
@@ -890,9 +943,9 @@ pub fn main(argv: Vec<String>) -> i32 {
         }
         if !args.countdown && delay_sec > 0 && !args.dry_run {
             if ["shutdown", "reboot", "halt"].contains(&action.as_str()) {
-                println!("   Check anytime with: shutpc timer · Cancel anytime with: shutpc abort");
+                println!("{}", paint("   Check anytime with: shutpc timer · Cancel anytime with: shutpc abort", ANSI_DIM, col_out));
             } else {
-                println!("   Check anytime with: shutpc timer");
+                println!("{}", paint("   Check anytime with: shutpc timer", ANSI_DIM, col_out));
             }
         }
     }
@@ -912,6 +965,70 @@ pub fn main(argv: Vec<String>) -> i32 {
 
     if action == "status" && !args.dry_run {
         let info = crate::status::get_status(&plan.platform, now.epoch, now.offset);
+        if args.countdown
+            && info
+                .scheduled
+                .as_ref()
+                .map(|s| s.target_epoch_sec.is_some())
+                .unwrap_or(false)
+            && !args.json
+            && !args.quiet
+        {
+            // Live watch of an already-scheduled timer: observe only — Ctrl-C
+            // stops watching, the scheduled timer itself is unaffected.
+            let sched = info.scheduled.as_ref().unwrap();
+            let target_epoch = sched.target_epoch_sec.unwrap();
+            let target_instant = Instant::now()
+                + Duration::from_secs((target_epoch - now.epoch).max(0) as u64);
+            install_countdown_sigint_handler();
+            let mut last: Option<i64> = None;
+            let mut stopped = false;
+            let mut remaining: i64;
+            loop {
+                if countdown_cancelled() {
+                    stopped = true;
+                    break;
+                }
+                remaining = remaining_of(target_instant);
+                let suffix = format!(
+                    "{} at {} (Ctrl-C stops watching; timer unaffected)",
+                    sched.action,
+                    format_clock(target_epoch, now.offset, now.epoch, now.offset)
+                );
+                tick_line(
+                    remaining,
+                    target_epoch,
+                    now.offset,
+                    now.epoch,
+                    &tick_fmt,
+                    &suffix,
+                    false,
+                    false,
+                    &mut last,
+                );
+                if remaining == 0 {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+            restore_sigint_default();
+            if std::io::stdout().is_terminal() {
+                println!();
+            }
+            if stopped {
+                println!("Watching stopped — the scheduled timer is unaffected. Cancel anytime with: shutpc abort");
+                return 130;
+            }
+            println!(
+                "{}",
+                paint(
+                    &format!("⏰ {} time reached.", sched.action),
+                    &format!("{ANSI_BOLD}{ANSI_YELLOW}"),
+                    col_out
+                )
+            );
+            return 0;
+        }
         if args.json {
             let scheduled_json = match &info.scheduled {
                 Some(s) => format!(
@@ -947,7 +1064,18 @@ pub fn main(argv: Vec<String>) -> i32 {
             );
         } else if !args.quiet {
             for line in &info.lines {
-                println!("{line}");
+                if line.starts_with('⏰') {
+                    println!(
+                        "{}",
+                        paint(line, &format!("{ANSI_BOLD}{ANSI_YELLOW}"), col_out)
+                    );
+                } else if line.starts_with("   ") {
+                    println!("{}", paint(line, ANSI_DIM, col_out));
+                } else if line.starts_with("No shutdown") {
+                    println!("{}", paint(line, ANSI_GREEN, col_out));
+                } else {
+                    println!("{line}");
+                }
             }
             if !info.available {
                 eprintln!("Error: could not determine the scheduled shutdown state on {}.", plan.platform);
@@ -1217,33 +1345,34 @@ pub fn main(argv: Vec<String>) -> i32 {
             )
         );
     } else if !args.quiet {
-        if args.dry_run {
-            println!("Dry run only — nothing was executed. Remove --dry-run to run it for real.");
+        let done_line = if args.dry_run {
+            "Dry run only — nothing was executed. Remove --dry-run to run it for real.".to_string()
         } else if action == "abort" {
-            println!("Abort requested.");
+            "Abort requested.".to_string()
         } else if action == "status" {
-            println!("Done.");
+            "Done.".to_string()
         } else if action == "awake" {
             if delay_sec > 0 {
-                println!("Done — awake hold finished ({formatted_delay}).");
+                format!("Done — awake hold finished ({formatted_delay}).")
             } else {
-                println!("Done — awake released.");
+                "Done — awake released.".to_string()
             }
         } else if args.countdown {
-            println!("Done — executed: {}", plan.display_command);
+            format!("Done — executed: {}", plan.display_command)
         } else if delay_sec > 0 {
             let suffix = if ["shutdown", "reboot", "halt"].contains(&action.as_str()) {
                 " Check with: shutpc timer · Cancel with: shutpc abort"
             } else {
                 " Check with: shutpc timer"
             };
-            println!(
+            format!(
                 "Done — {action} scheduled in {formatted_delay} (at {}).{suffix}",
                 format_clock(target_epoch, now.offset, now.epoch, now.offset)
-            );
+            )
         } else {
-            println!("Done — executed: {}", plan.display_command);
-        }
+            format!("Done — executed: {}", plan.display_command)
+        };
+        println!("{}", paint(&done_line, ANSI_GREEN, col_out));
     }
     0
 }

@@ -144,6 +144,8 @@ Checking what's scheduled is one word: `shutpc timer` (alias `status`) prints
 a single line — `⏰ shutdown scheduled for 02:38 (in 40m) — cancel with: shutpc abort`.
 Bare `shutpc` does the same whenever a timer is already active, and
 `shutpc timer 45m` sets a new shutdown timer instead of showing one.
+Want to watch it count down? `shutpc timer --countdown` ticks live until it
+fires (Ctrl-C stops watching only — the timer itself is unaffected).
 
 ## ☕ Awake mode — keep the PC awake
 

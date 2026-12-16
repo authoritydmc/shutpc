@@ -166,6 +166,10 @@ fn linux_status(now_epoch: i64, offset: i64) -> StatusInfo {
                 format_clock(target, offset, now_epoch, offset),
                 format_duration(in_sec)
             ));
+            lines.push(format!(
+                "   Source: {} · Watch live: shutpc timer --countdown",
+                s.source
+            ));
         } else {
             lines.push(format!("⏰ {}", s.raw));
         }

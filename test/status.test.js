@@ -41,6 +41,8 @@ test('Linux status sees a scheduled shutdown via logind (list-jobs bug regressio
   assert.equal(hasActiveTimer(info), true);
   assert.match(info.lines[0], /shutdown scheduled for/);
   assert.match(info.lines[0], /in 45m/);
+  assert.match(info.lines[1], /Source: logind/);
+  assert.match(info.lines[1], /Watch live: shutpc timer --countdown/);
 });
 
 test('Linux status reports nothing scheduled (shutdown --show ENODATA path)', () => {
